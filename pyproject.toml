@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nexform-bench"
+version = "0.1.0"
+description = "NexForm factory outgoing test bench: login, ledger, test runs, logs, and pluggable Python test items."
+requires-python = ">=3.10"
+dependencies = [
+  "PyQt5==5.15.11",
+  "PyYAML>=6.0",
+  "python-can==4.6.1",
+  "pyserial>=3.4",
+]
+
+[project.optional-dependencies]
+test = [
+  "pytest>=8.0",
+  "ruff>=0.6",
+]
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
