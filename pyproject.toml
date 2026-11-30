@@ -20,6 +20,12 @@ test = [
   "ruff>=0.6",
 ]
 
+[project.scripts]
+nexform-bench = "nexform_bench.app.main:main"
+nexform-bench-items = "nexform_bench.runner.listing:main"
+nexform-bench-run = "nexform_bench.runner.child:main"
+nexform-bench-maintenance = "nexform_bench.maintenance:main"
+
 [tool.setuptools]
 package-dir = {"" = "src"}
 

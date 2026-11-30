@@ -1,14 +1,15 @@
 English | [简体中文](setup.zh-CN.md)
 
-This guide installs and verifies the NexForm Bench scaffold for developers.
+This guide explains how to install, verify and run NexForm Bench.
 
 # Setup
 
 ## Prerequisites
 
-- Python 3.12 for CI parity; Python 3.10+ is supported by the package.
+- Python 3.10 or newer (CI uses 3.12).
 - Git.
-- A desktop session only when running the PyQt5 host; the scaffold tests are headless.
+- A desktop session to run the PyQt5 host; tests and test items are headless.
+- For real hardware: `litearm-python`, `litegrip-python` and the LinkerHand SDK.
 
 ## 1. Install dependencies
 
@@ -22,20 +23,63 @@ pip install -e ".[test]"
 
 ```bash
 pytest
-ruff check .
+PYTHONPATH=src python -m nexform_bench --check
 ```
 
-Expected result: the smoke test passes and `ruff` reports no issues.
+`--check` reports:
 
-## 3. Run the host
+- discovered items and manifest errors;
+- the actual SDK import paths (they must be under `sdk_paths` in `config/hardware.yaml`);
+- whether the log and outbox directories are writable.
 
-The PyQt5 host and the test-item runner are not implemented yet. This section
-will gain the real entry point as the rewrite lands.
+Expected: all tests pass and `--check` exits 0.
+
+## 3. Configuration
+
+- `config/bench.yaml`: title, station, model, server, upload retry, local mock.
+- `config/hardware.yaml`: SDK paths, serial port, CAN, gripper calibration, poses, motion amplitudes.
+- `config/criteria.yaml`: field criterion overrides.
+
+When the machine has two repositories named `litegrip`, pin the canonical one in `sdk_paths`; `--check` catches the wrong copy.
+
+## 4. Run
+
+```bash
+nexform-bench                  # normal start
+nexform-bench --mock           # local mock auth + real hardware
+nexform-bench --fake           # no hardware + local mock auth
+```
+
+`--fake` mock accounts: `tester / litearm123`, or administrator `admin / admin123`.
+
+Without installing:
+
+```bash
+PYTHONPATH=src python -m nexform_bench --fake
+```
+
+## 5. Real-hardware bring-up order
+
+1. `arm.pretest`: read-only; firmware, license, joint parameters.
+2. `arm.home`: homing.
+3. `arm.direction`, `arm.zero_g`: small moves and drift.
+4. `arm.estop`: hand on the physical e-stop; start on J1.
+5. `arm.repeat`: fill `test_a` / `test_b` poses first.
+6. `arm.finalizer`: home and keep enabled.
+
+Select one item at a time.
 
 ## Troubleshooting
 
-**PyQt5 fails to install**
+### PyQt5 fails to install
 
-Use Python 3.12 in a clean virtual environment. PyQt5 5.15.11 ships wheels for
-supported CPython versions; a source build needs Qt development headers and is
-not required for this scaffold.
+Use Python 3.12 and a clean virtual environment; PyQt5 5.15.11 ships wheels for supported CPython versions.
+
+### The wrong litegrip is imported
+
+`--check` shows the actual path. Add the canonical repository to `sdk_paths` in
+`config/hardware.yaml`, or set `NEXFORM_BENCH_SDK_PATHS` for the session.
+
+### "Cannot connect to server" at startup
+
+Check `server.base_url` in `config/bench.yaml`, or use `--mock` / `--fake` to run against the local mock server.

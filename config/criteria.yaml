@@ -1,0 +1,11 @@
+# 现场判据覆盖
+#
+# 测试项文件里的 ITEM["criteria"] 是**默认值**；这里按「测试项 id → 判据名」
+# 覆盖，不需要改测试项代码，升级也不会冲掉。
+#
+# 例：
+# arm.estop:
+#   min_dq_at_stop: 0.03
+#
+# demo.simulated_motion:
+#   settle_s: 1.0

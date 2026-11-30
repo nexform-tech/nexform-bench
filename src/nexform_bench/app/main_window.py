@@ -1,0 +1,888 @@
+# -*- coding: utf-8 -*-
+"""主窗口：只做执行框架——选脚本、排顺序、看进度、看日志、上传。
+
+界面不认识任何具体测试项；所有测试逻辑都在 `items/**/*.py`。
+"""
+from __future__ import annotations
+
+import fnmatch
+import time
+from datetime import datetime
+from html import escape
+from pathlib import Path
+from typing import Dict, List, Optional
+
+from PyQt5.QtCore import QThread, Qt, QUrl, pyqtSignal
+from PyQt5.QtGui import QColor, QDesktopServices, QKeySequence, QTextCursor
+from PyQt5.QtWidgets import (
+    QAbstractItemView, QApplication, QHBoxLayout, QHeaderView, QLabel,
+    QMainWindow, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton,
+    QShortcut, QSplitter, QTabWidget, QTableWidget, QTableWidgetItem,
+    QVBoxLayout, QWidget,
+)
+
+from ..ledger import store
+from ..maintenance import ACTIONS, run_action
+
+from ..server.gate import SessionGate
+from ..server.payloads import build_metadata, default_test_item
+from .run_client import RunClient, list_items
+
+STATUS_TEXT = {
+    "pending": "待执行",
+    "running": "执行中",
+    "pass": "通过",
+    "fail": "失败",
+    "skip": "跳过",
+    "aborted": "中止",
+    "invalid": "清单错误",
+    "disabled": "未启用",
+}
+STATUS_COLOR = {
+    "pending": "#666666",
+    "running": "#0b64c8",
+    "pass": "#1a7f37",
+    "fail": "#c0392b",
+    "skip": "#8a6d00",
+    "aborted": "#a15c00",
+    "invalid": "#c0392b",
+    "disabled": "#999999",
+}
+LOG_COLOR = {
+    "info": "#333333",
+    "ok": "#1a7f37",
+    "warn": "#b26a00",
+    "error": "#c0392b",
+}
+
+COL_CHECK, COL_TITLE, COL_DOMAIN, COL_SCRIPT, COL_STATUS, COL_DETAIL = range(6)
+
+
+class MaintenanceWorker(QThread):
+    """一次性维护动作：清除错误 / 复位。连一次 STM32，不经过测试项运行器。"""
+
+    sig_done = pyqtSignal(bool, str)
+
+    def __init__(self, action: str, parent=None):
+        super().__init__(parent)
+        self.action = str(action)
+
+    def run(self) -> None:
+        try:
+            info = run_action(self.action)
+            self.sig_done.emit(
+                True,
+                f"{info['label']}完成：串口 {info['port']}，"
+                f"mode={info['mode']}（{info['mode_name']}），"
+                f"enabled={info['enabled']}")
+        except Exception as exc:                 # noqa: BLE001
+            self.sig_done.emit(
+                False, f"维护动作失败：{exc.__class__.__name__}: {exc}")
+
+
+class MainWindow(QMainWindow):
+    def __init__(self, cfg, session, client, *, uploader=None, outbox=None,
+                 fake=None):
+        super().__init__()
+        self.cfg = cfg
+        self.session = session
+        self.client = client
+        self.uploader = uploader
+        self.outbox = outbox
+        self.fake = fake
+
+        self.specs: Dict[str, dict] = {}
+        self.order: List[str] = []
+        self.checked: set = set()
+        self.status: Dict[str, tuple] = {}
+        self._rendering = False
+        self._busy = False
+
+        self.run_client: Optional[RunClient] = None
+        self.gate: Optional[SessionGate] = None
+        self.test_session = None
+        self.run_id = ""
+        self.run_dir: Optional[Path] = None
+        self.console = None
+        self.expected_ids: List[str] = []
+        self.outcome: Optional[dict] = None
+        self._run_end_seen = False
+        self._run_done = False
+        self._pending_ids: List[str] = []
+        self._first_load = True
+        self._closing = False
+        self._maintenance_running = False
+        self._maint_worker = None
+
+        self.setWindowTitle(cfg.title)
+        screen = QApplication.primaryScreen()
+        if screen is not None:
+            avail = screen.availableGeometry()
+            self.resize(max(900, min(1280, avail.width() - 80)),
+                        max(600, min(860, avail.height() - 80)))
+        self.setMinimumSize(820, 560)
+        self._build_ui()
+        self._refresh_items()
+        self._apply_button_state()
+
+    # ── 界面 ────────────────────────────────────────────────────────────────
+    def _build_ui(self) -> None:
+        central = QWidget()
+        self.setCentralWidget(central)
+        outer = QVBoxLayout(central)
+        outer.setContentsMargins(8, 8, 8, 8)
+        outer.setSpacing(6)
+
+        # 顶栏
+        top = QHBoxLayout()
+        title = QLabel(self.cfg.title)
+        title.setStyleSheet("font-size:16px;font-weight:bold;")
+        top.addWidget(title)
+        profile = QLabel(f"档位：{self.cfg.profile}")
+        profile.setStyleSheet(
+            "color:#1b7f3b;font-weight:bold;border:1px solid #1b7f3b;"
+            "border-radius:4px;padding:1px 6px;")
+        top.addWidget(profile)
+        station = QLabel(f"台架：{self.cfg.host_id} ｜ 型号：{self.cfg.product_model}")
+        station.setStyleSheet("color:#555;")
+        top.addWidget(station)
+        if self.fake:
+            fake = QLabel("FAKE（不碰硬件）")
+            fake.setStyleSheet(
+                "color:#a15c00;font-weight:bold;border:1px solid #a15c00;"
+                "border-radius:4px;padding:1px 6px;")
+            top.addWidget(fake)
+        top.addStretch(1)
+        self.lbl_run = QLabel("本次运行：—")
+        self.lbl_run.setStyleSheet("color:#555;")
+        self.lbl_run.setToolTip("运行目录按「日期 / 运行 id」归档，日志可定位到脚本。")
+        top.addWidget(self.lbl_run)
+        self.btn_clear_faults = QPushButton("清除错误")
+        self.btn_clear_faults.setToolTip(
+            "连接 STM32 执行 clear_faults（测试运行中不可用）")
+        self.btn_clear_faults.clicked.connect(
+            lambda: self._on_maintenance("clear_faults"))
+        top.addWidget(self.btn_clear_faults)
+        self.btn_reset_faults = QPushButton("复位")
+        self.btn_reset_faults.setToolTip(
+            "连接 STM32 执行 reset，清除急停锁存（不会自动使能；测试运行中不可用）")
+        self.btn_reset_faults.clicked.connect(
+            lambda: self._on_maintenance("reset"))
+        top.addWidget(self.btn_reset_faults)
+        self.btn_estop = QPushButton("急停")
+        self.btn_estop.setStyleSheet(
+            "background:#c0392b;color:white;font-weight:bold;padding:3px 12px;")
+        self.btn_estop.setToolTip("全局急停（Esc）：发给运行器，由测试项注册的安全回调执行。")
+        self.btn_estop.clicked.connect(self._on_estop)
+        top.addWidget(self.btn_estop)
+        who = QLabel(f"操作员：{self.session.display_name}"
+                     f"（{self.session.username}）")
+        who.setStyleSheet("color:#555;")
+        top.addWidget(who)
+        outer.addLayout(top)
+
+        # 工具条
+        tools = QHBoxLayout()
+        self.btn_refresh = QPushButton("刷新列表")
+        self.btn_refresh.clicked.connect(self._refresh_items)
+        tools.addWidget(self.btn_refresh)
+        self.btn_all = QPushButton("全选")
+        self.btn_all.clicked.connect(lambda: self._set_all_checked(True))
+        tools.addWidget(self.btn_all)
+        self.btn_none = QPushButton("全不选")
+        self.btn_none.clicked.connect(lambda: self._set_all_checked(False))
+        tools.addWidget(self.btn_none)
+        self.btn_up = QPushButton("上移")
+        self.btn_up.clicked.connect(lambda: self._move_selected(-1))
+        tools.addWidget(self.btn_up)
+        self.btn_down = QPushButton("下移")
+        self.btn_down.clicked.connect(lambda: self._move_selected(1))
+        tools.addWidget(self.btn_down)
+        tools.addSpacing(12)
+        self.btn_start = QPushButton("开始测试")
+        self.btn_start.setStyleSheet(
+            "background:#1a7f37;color:white;font-weight:bold;padding:3px 14px;")
+        self.btn_start.clicked.connect(self._on_start)
+        tools.addWidget(self.btn_start)
+        self.btn_stop = QPushButton("停止")
+        self.btn_stop.clicked.connect(self._on_stop)
+        tools.addWidget(self.btn_stop)
+        tools.addStretch(1)
+        self.btn_script = QPushButton("打开脚本")
+        self.btn_script.clicked.connect(self._open_selected_script)
+        tools.addWidget(self.btn_script)
+        self.btn_history = QPushButton("运行历史")
+        self.btn_history.setToolTip("按日期 / 测试项 / 脚本查本地台账")
+        self.btn_history.clicked.connect(self._open_history)
+        tools.addWidget(self.btn_history)
+        self.btn_logs = QPushButton("打开日志目录")
+        self.btn_logs.clicked.connect(self._open_run_dir)
+        tools.addWidget(self.btn_logs)
+        outer.addLayout(tools)
+
+        self.progress = QProgressBar()
+        self.progress.setMaximum(1)
+        self.progress.setValue(0)
+        self.progress.setFormat("未开始")
+        outer.addWidget(self.progress)
+
+        # 测试项表
+        self.table = QTableWidget(0, 6)
+        self.table.setHorizontalHeaderLabels(
+            ["选择", "测试项", "域", "脚本", "状态", "说明"])
+        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.table.verticalHeader().setDefaultSectionSize(24)
+        header = self.table.horizontalHeader()
+        header.setSectionResizeMode(COL_CHECK, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(COL_TITLE, QHeaderView.Interactive)
+        header.setSectionResizeMode(COL_DOMAIN, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(COL_SCRIPT, QHeaderView.Interactive)
+        header.setSectionResizeMode(COL_STATUS, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(COL_DETAIL, QHeaderView.Stretch)
+        self.table.setColumnWidth(COL_TITLE, 220)
+        self.table.setColumnWidth(COL_SCRIPT, 240)
+        self.table.itemChanged.connect(self._on_item_changed)
+        self.table.itemDoubleClicked.connect(lambda _i: self._open_selected_script())
+
+        # 日志 + 原始输出
+        self.log_view = QPlainTextEdit()
+        self.log_view.setReadOnly(True)
+        self.log_view.setMaximumBlockCount(5000)
+        self.raw_view = QPlainTextEdit()
+        self.raw_view.setReadOnly(True)
+        self.raw_view.setMaximumBlockCount(5000)
+        tabs = QTabWidget()
+        tabs.addTab(self.log_view, "运行日志")
+        tabs.addTab(self.raw_view, "原始输出")
+        self.tabs = tabs
+
+        split = QSplitter(Qt.Vertical)
+        split.addWidget(self.table)
+        split.addWidget(tabs)
+        split.setStretchFactor(0, 3)
+        split.setStretchFactor(1, 2)
+        outer.addWidget(split, 1)
+
+        # 底部上传队列
+        bottom = QHBoxLayout()
+        self.lbl_queue = QLabel("上传队列：—")
+        self.lbl_queue.setStyleSheet("color:#555;")
+        bottom.addWidget(self.lbl_queue, 1)
+        self.btn_retry = QPushButton("立即重试")
+        self.btn_retry.clicked.connect(self._retry_upload)
+        bottom.addWidget(self.btn_retry)
+        self.btn_requeue = QPushButton("重试失败项")
+        self.btn_requeue.clicked.connect(self._requeue_upload)
+        bottom.addWidget(self.btn_requeue)
+        outer.addLayout(bottom)
+
+        if self.uploader is not None:
+            self.uploader.sig_changed.connect(self._refresh_queue)
+            self.uploader.sig_report.connect(
+                lambda _cid, text: self._append_log("info", "上传", text))
+        self._refresh_queue()
+
+        shortcut = QShortcut(QKeySequence(Qt.Key_Escape), self)
+        shortcut.setContext(Qt.ApplicationShortcut)
+        shortcut.activated.connect(self._on_estop)
+        self.estop_shortcut = shortcut
+
+    # ── 测试项清单 ──────────────────────────────────────────────────────────
+    def _refresh_items(self, *_args) -> None:
+        if self._busy:
+            return
+        try:
+            data = list_items(self.cfg.items_dirs)
+        except Exception as exc:                 # noqa: BLE001
+            QMessageBox.critical(self, "无法读取测试项", str(exc))
+            return
+        specs = {str(s["id"]): s for s in (data.get("items") or [])}
+        allow = list(getattr(self.cfg, "items_allow", []) or [])
+        if allow:
+            specs = {item_id: spec for item_id, spec in specs.items()
+                     if any(fnmatch.fnmatch(item_id, pattern)
+                            for pattern in allow)}
+        errors = list(data.get("errors") or [])
+        shadows = list(data.get("shadows") or [])
+
+        old_order = [i for i in self.order if i in specs]
+        new_ids = [i for i in specs if i not in old_order]
+        new_ids.sort(key=lambda i: (int(specs[i].get("order") or 100), i))
+        self.order = old_order + new_ids
+        self.specs = specs
+        if self._first_load:
+            self.checked = {i for i in self.order if not self._is_disabled(i)}
+            self._first_load = False
+        else:
+            self.checked = {i for i in self.checked
+                            if i in specs and not self._is_disabled(i)}
+        self.status = {i: v for i, v in self.status.items() if i in specs}
+        self._render_table()
+
+        for err in errors:
+            self._append_log("error", "清单",
+                             f"{err.get('path')}：{err.get('error')}")
+        for shadow in shadows:
+            self._append_log(
+                "warn", "清单",
+                f"{shadow.get('id')} 被覆盖："
+                f"{shadow.get('overridden_from')} → {shadow.get('overridden_by')}")
+        if errors:
+            QMessageBox.warning(
+                self, "测试项清单有错误",
+                "以下测试项被忽略（详见运行日志）：\n" + "\n".join(
+                    f"· {Path(str(e.get('path'))).name}：{e.get('error')}"
+                    for e in errors[:8]))
+
+    def _render_table(self) -> None:
+        self._rendering = True
+        try:
+            self.table.setRowCount(0)
+            for row, item_id in enumerate(self.order):
+                spec = self.specs[item_id]
+                self.table.insertRow(row)
+                check = QTableWidgetItem()
+                if self._is_disabled(item_id):
+                    check.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
+                    check.setCheckState(Qt.Unchecked)
+                    check.setToolTip("本工位未启用（config/bench.yaml 的 disabled_items）")
+                else:
+                    check.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable
+                                   | Qt.ItemIsUserCheckable)
+                    check.setCheckState(Qt.Checked if item_id in self.checked
+                                        else Qt.Unchecked)
+                self.table.setItem(row, COL_CHECK, check)
+
+                title = QTableWidgetItem(str(spec.get("title") or item_id))
+                title.setData(Qt.UserRole, item_id)
+                title.setToolTip(str(spec.get("description") or item_id))
+                self.table.setItem(row, COL_TITLE, title)
+
+                self.table.setItem(row, COL_DOMAIN,
+                                   QTableWidgetItem(str(spec.get("domain") or "")))
+
+                script = QTableWidgetItem(Path(str(spec.get("path") or "")).name)
+                script.setToolTip(str(spec.get("path") or ""))
+                self.table.setItem(row, COL_SCRIPT, script)
+
+                if self._is_disabled(item_id):
+                    detail = "本工位未启用"
+                    if spec.get("description"):
+                        detail += "；" + str(spec["description"])
+                    self._paint_status(row, "disabled", detail)
+                else:
+                    status, detail = self.status.get(item_id, ("pending", ""))
+                    if not detail and status in ("pending", "running"):
+                        detail = str(spec.get("description") or "")
+                    self._paint_status(row, status, detail)
+        finally:
+            self._rendering = False
+
+    def _paint_status(self, row: int, status: str, detail: str = "") -> None:
+        item = QTableWidgetItem(STATUS_TEXT.get(status, status))
+        item.setForeground(Qt.black)
+        color = STATUS_COLOR.get(status)
+        if color:
+            from PyQt5.QtGui import QColor
+            item.setForeground(QColor(color))
+        self.table.setItem(row, COL_STATUS, item)
+        self.table.setItem(row, COL_DETAIL, QTableWidgetItem(str(detail or "")))
+
+    def _set_status(self, item_id: str, status: str, detail: str = "") -> None:
+        self.status[item_id] = (status, detail)
+        if item_id not in self.specs:
+            return
+        for row in range(self.table.rowCount()):
+            cell = self.table.item(row, COL_TITLE)
+            if cell is not None and cell.data(Qt.UserRole) == item_id:
+                if not detail and status in ("pending", "running"):
+                    detail = str(self.specs.get(item_id, {}).get("description") or "")
+                self._paint_status(row, status, detail)
+                break
+
+    def _on_item_changed(self, item: QTableWidgetItem) -> None:
+        if self._rendering or item.column() != COL_CHECK:
+            return
+        title = self.table.item(item.row(), COL_TITLE)
+        if title is None:
+            return
+        item_id = title.data(Qt.UserRole)
+        if self._is_disabled(item_id):
+            return
+        if item.data(Qt.CheckStateRole) == Qt.Checked:
+            self.checked.add(item_id)
+        else:
+            self.checked.discard(item_id)
+
+    def _set_all_checked(self, checked: bool) -> None:
+        if self._busy:
+            return
+        self.checked = ({i for i in self.order if not self._is_disabled(i)}
+                        if checked else set())
+        self._render_table()
+
+    def _is_disabled(self, item_id: str) -> bool:
+        """本工位禁用清单（glob），例如没接末端时禁用 ee.*。"""
+        return any(fnmatch.fnmatch(str(item_id), str(pattern))
+                   for pattern in (self.cfg.disabled_items or []))
+
+    def _selected_id(self) -> str:
+        row = self.table.currentRow()
+        item = self.table.item(row, COL_TITLE) if row >= 0 else None
+        return str(item.data(Qt.UserRole)) if item is not None else ""
+
+    def _move_selected(self, delta: int) -> None:
+        if self._busy:
+            return
+        item_id = self._selected_id()
+        if not item_id or item_id not in self.order:
+            return
+        index = self.order.index(item_id)
+        target = index + delta
+        if target < 0 or target >= len(self.order):
+            return
+        self.order[index], self.order[target] = self.order[target], self.order[index]
+        self._render_table()
+        self.table.selectRow(target)
+
+    def _open_selected_script(self) -> None:
+        item_id = self._selected_id()
+        spec = self.specs.get(item_id)
+        if not spec:
+            return
+        path = Path(str(spec.get("path") or ""))
+        if path.is_file():
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+
+    def _open_run_dir(self) -> None:
+        target = self.run_dir if self.run_dir is not None else self.cfg.logs_dir
+        Path(target).mkdir(parents=True, exist_ok=True)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(target)))
+
+    def _open_history(self) -> None:
+        from .history_dialog import HistoryDialog
+
+        HistoryDialog(self.cfg, self).exec_()
+
+    # ── 开始 / 停止 ─────────────────────────────────────────────────────────
+    def _on_start(self) -> None:
+        if self._busy or self._closing:
+            return
+        ids = [i for i in self.order if i in self.checked]
+        if not ids:
+            QMessageBox.information(self, "没有选中测试项", "请至少勾选一个测试项。")
+            return
+        test_item = self._resolve_test_item(ids)
+        self.test_session = None
+        self._pending_ids = list(ids)
+        self._set_busy(True)
+        self._append_log("info", "框架",
+                         f"创建测试会话（testItem={test_item}）…")
+        gate = SessionGate(self.client, self.cfg, self.session.token,
+                           test_item, self.cfg.product_model)
+        self.gate = gate
+        gate.sig_ready.connect(self._on_session_ready)
+        gate.sig_failed.connect(self._on_session_failed)
+        gate.sig_note.connect(
+            lambda text: self._append_log("warn", "会话", text))
+        gate.finished.connect(self._on_gate_finished)
+        gate.start()
+
+    def _resolve_test_item(self, ids: List[str]) -> str:
+        for item_id in ids:
+            value = str(self.specs.get(item_id, {}).get("test_item") or "").strip()
+            if value:
+                return value
+        return str(self.cfg.server_default_test_item or "bench.run")
+
+    def _on_session_ready(self, session) -> None:
+        if self._closing:
+            return
+        self.test_session = session
+        ids = list(getattr(self, "_pending_ids", []) or [])
+        if not ids:
+            self._set_busy(False)
+            return
+        self._start_run(ids)
+
+    def _on_session_failed(self, message: str, kind: str) -> None:
+        self._append_log("error", "会话", str(message))
+        QMessageBox.critical(self, "无法开始测试", str(message))
+        self._set_busy(False)
+
+    def _on_gate_finished(self) -> None:
+        self.gate = None
+
+    def _start_run(self, ids: List[str]) -> None:
+        started_at = store.now_iso()
+        run_id = store.new_run_id()
+        run_dir = store.run_dir(self.cfg, run_id, started_at)
+        try:
+            run_dir.mkdir(parents=True, exist_ok=True)
+            console = open(run_dir / "console.log", "a", encoding="utf-8")
+        except OSError as exc:
+            self._append_log("error", "框架", f"无法创建运行日志：{exc}")
+            self._set_busy(False)
+            return
+        self.run_id = run_id
+        self.run_dir = run_dir
+        self.expected_ids = list(ids)
+        self.outcome = None
+        self._run_end_seen = False
+        self._run_done = False
+        self.status = {}
+        for item_id in ids:
+            self.status[item_id] = ("pending", "")
+        self._render_table()
+        self.progress.setMaximum(len(ids))
+        self.progress.setValue(0)
+        self.progress.setFormat("%v / %m")
+        self.lbl_run.setText(f"本次运行：{run_dir.parent.name} / {run_id}")
+        self.lbl_run.setToolTip(str(run_dir))
+
+        self.console = console
+        self._console_write(
+            f"# NexForm Bench 运行 {run_id}\n"
+            f"# 日期 {started_at}  台架 {self.cfg.host_id}  "
+            f"操作员 {self.session.username}\n"
+            f"# 测试项 {', '.join(ids)}\n")
+
+        self.log_view.clear()
+        self.raw_view.clear()
+        self.tabs.setTabText(0, "运行日志")
+        self._append_log("info", "框架",
+                         f"开始运行 {run_id}：{len(ids)} 项；日志 {run_dir}")
+
+        runner = RunClient(self.cfg, self)
+        self.run_client = runner
+        runner.sig_event.connect(self._on_event)
+        runner.sig_stderr.connect(self._on_stderr)
+        runner.sig_finished.connect(self._on_process_finished)
+        runner.sig_error.connect(self._on_runner_error)
+        runner.start(run_id=run_id, item_ids=ids, log_dir=run_dir,
+                     fake=bool(self.cfg.fake))
+
+    def _on_runner_error(self, text: str) -> None:
+        self._append_log("error", "运行器", str(text))
+        if self.run_client is not None and not self.run_client.running():
+            self._finish_run(-1, 0)
+
+    def _on_process_finished(self, code: int, status: int) -> None:
+        self._finish_run(int(code), int(status))
+
+    def _finish_run(self, code: int, status: int) -> None:
+        if self._run_done:
+            return
+        self._run_done = True
+        if self.console is not None:
+            self._console_write(f"# 运行器退出：code={code} status={status}\n")
+        if not self._run_end_seen:
+            self._append_log("warn", "框架",
+                             "运行器未正常结束，按「中止」记录。")
+            outcome = {
+                "ok": False, "aborted": True, "items": [],
+                "abort_reason": "运行器未正常结束",
+                "started_at": "", "ended_at": store.now_iso(),
+                "duration_s": 0.0,
+            }
+        else:
+            outcome = self.outcome or {}
+        self._finalize(outcome)
+        self.run_client = None
+        self._set_busy(False)
+
+    def _on_stop(self) -> None:
+        if not self._busy or self.run_client is None:
+            return
+        self._append_log("warn", "框架", "已请求停止，等待测试项放手…")
+        self.run_client.stop()
+
+    def _on_estop(self) -> None:
+        if self.run_client is not None and self.run_client.running():
+            self._append_log("error", "框架", "已发送急停")
+            self.run_client.estop()
+        else:
+            self._append_log("info", "框架", "急停：当前没有运行中的测试。")
+
+    def _set_busy(self, busy: bool) -> None:
+        self._busy = bool(busy)
+        self._apply_button_state()
+
+    def _apply_button_state(self) -> None:
+        """测试运行中 / 维护动作中 / fake 模式：维护按钮变灰。"""
+        idle = (not self._busy and not self._maintenance_running
+                and not self._closing and not bool(getattr(self.cfg, "fake", False)))
+        for widget in (self.btn_start, self.btn_refresh, self.btn_all,
+                       self.btn_none, self.btn_up, self.btn_down,
+                       self.btn_clear_faults, self.btn_reset_faults):
+            widget.setEnabled(idle)
+        self.btn_stop.setEnabled(self._busy)
+        self.table.setEnabled(not self._busy)
+        if bool(getattr(self.cfg, "fake", False)):
+            self.btn_clear_faults.setToolTip("fake 模式不接触硬件，维护按钮不可用")
+            self.btn_reset_faults.setToolTip("fake 模式不接触硬件，维护按钮不可用")
+        else:
+            self.btn_clear_faults.setToolTip(
+                "连接 STM32 执行 clear_faults（测试运行中不可用）")
+            self.btn_reset_faults.setToolTip(
+                "连接 STM32 执行 reset，清除急停锁存（不会自动使能；测试运行中不可用）")
+
+    # ── 维护动作：清除错误 / 复位 ───────────────────────────────────────────
+    def _on_maintenance(self, action: str) -> None:
+        if not (not self._busy and not self._maintenance_running
+                and not self._closing and not bool(getattr(self.cfg, "fake", False))):
+            return
+        self._maintenance_running = True
+        self._apply_button_state()
+        label = ACTIONS.get(action, action)
+        self._append_log("info", "维护", f"{label}：连接 STM32 …")
+        worker = MaintenanceWorker(action, self)
+        worker.sig_done.connect(self._on_maintenance_done)
+        worker.finished.connect(worker.deleteLater)
+        self._maint_worker = worker
+        worker.start()
+
+    def _on_maintenance_done(self, ok: bool, text: str) -> None:
+        self._append_log("ok" if ok else "error", "维护", str(text))
+        self._maintenance_running = False
+        self._maint_worker = None
+        self._apply_button_state()
+
+    # ── 事件 ────────────────────────────────────────────────────────────────
+    def _on_event(self, event: dict) -> None:
+        kind = str(event.get("t") or "")
+        item_id = str(event.get("item") or "")
+        if kind == "run_start":
+            self._append_log("info", "框架",
+                             f"运行开始，共 {len(event.get('items') or [])} 项")
+        elif kind == "item_start":
+            self._set_status(item_id, "running")
+            self._append_log(
+                "info", item_id,
+                f"开始：{event.get('title') or item_id}"
+                f"（{Path(str(event.get('script') or '')).name}）")
+        elif kind == "log":
+            self._append_log(str(event.get("level") or "info"),
+                             item_id or "框架", str(event.get("text") or ""),
+                             ts=str(event.get("ts") or ""))
+        elif kind == "progress":
+            text = str(event.get("text") or "")
+            if text:
+                self._append_log("info", item_id,
+                                 f"{text}（{float(event.get('frac') or 0) * 100:.0f}%）")
+        elif kind == "ask":
+            self._handle_ask(event)
+        elif kind == "item_end":
+            status = str(event.get("status") or "fail")
+            detail = str(event.get("detail") or "")
+            self._set_status(item_id, status, detail)
+            self.progress.setValue(self.progress.value() + 1)
+            self._append_log(
+                "ok" if status == "pass" else
+                ("warn" if status in ("skip", "aborted") else "error"),
+                item_id,
+                f"结束：{STATUS_TEXT.get(status, status)}"
+                + (f"｜{detail}" if detail else "")
+                + f"（{event.get('duration_s')}s）")
+        elif kind == "run_end":
+            self._run_end_seen = True
+            self.outcome = dict(event)
+        elif kind == "fatal":
+            self._append_log("error", "运行器", str(event.get("message") or "致命错误"))
+            if str(event.get("traceback") or ""):
+                self._append_log("error", "运行器", str(event["traceback"]))
+
+    def _handle_ask(self, event: dict) -> None:
+        question = str(event.get("question") or "请确认")
+        choices = [str(x) for x in (event.get("choices") or [])]
+        default = event.get("default")
+        ask_id = str(event.get("ask_id") or "")
+        item_id = str(event.get("item") or "")
+        box = QMessageBox(self)
+        box.setWindowTitle(f"{item_id}｜人工确认")
+        box.setText(question)
+        box.setIcon(QMessageBox.Question)
+        buttons = []
+        if choices:
+            for choice in choices:
+                buttons.append((box.addButton(choice, QMessageBox.AcceptRole),
+                                choice))
+        else:
+            buttons.append((box.addButton("是", QMessageBox.YesRole), True))
+            buttons.append((box.addButton("否", QMessageBox.NoRole), False))
+        for button, value in buttons:
+            if value == default:
+                box.setDefaultButton(button)
+        box.exec_()
+        clicked = box.clickedButton()
+        value = default
+        for button, candidate in buttons:
+            if clicked is button:
+                value = candidate
+                break
+        if self.run_client is not None:
+            self.run_client.send({"t": "answer", "ask_id": ask_id, "value": value})
+
+    def _on_stderr(self, text: str) -> None:
+        self._console_write(text)
+        cursor = self.raw_view.textCursor()
+        cursor.movePosition(QTextCursor.End)
+        self.raw_view.setTextCursor(cursor)
+        self.raw_view.insertPlainText(str(text))
+        self.raw_view.verticalScrollBar().setValue(
+            self.raw_view.verticalScrollBar().maximum())
+
+    # ── 收尾：本地记录 + 上传 ───────────────────────────────────────────────
+    def _finalize(self, outcome: dict) -> None:
+        if self.outcome is None:
+            self.outcome = dict(outcome)
+        outcome = self.outcome or {}
+        if self.console is not None:
+            try:
+                self.console.close()
+            except OSError:
+                pass
+            self.console = None
+        if self.run_dir is None or not self.run_id:
+            return
+
+        record = store.build_record(
+            run_id=self.run_id, session=self.session, cfg=self.cfg,
+            outcome=outcome,
+            client_log_id=self.run_id,
+            client_session_id=str(getattr(self.test_session,
+                                          "client_session_id", "") or ""),
+            test_session_id=str(getattr(self.test_session,
+                                        "test_session_id", "") or ""),
+            started_at=str(outcome.get("started_at") or ""),
+            ended_at=str(outcome.get("ended_at") or ""),
+            console_path=str(self.run_dir / "console.log"),
+        )
+        record["run_dir"] = str(self.run_dir)
+        record["test_item"] = default_test_item(self.cfg, record)
+        store.atomic_json(self.run_dir / "run.json", record)
+        store.append_index(self.cfg, store.index_entry(record))
+
+        result_text = {"pass": "通过", "fail": "失败", "aborted": "中止"}.get(
+            record["result"], record["result"])
+        self._append_log(
+            "ok" if record["overall_ok"] else "error", "框架",
+            f"运行结束：{result_text}；记录 {self.run_dir / 'run.json'}")
+
+        self._enqueue_upload(record)
+        self._refresh_queue()
+
+    def _enqueue_upload(self, record: dict) -> None:
+        if self.uploader is None or self.outbox is None:
+            self._append_log("warn", "上传", "未启用上传队列。")
+            return
+        if self.test_session is None:
+            self._append_log("warn", "上传",
+                             "没有测试会话，记录只保留在本地。")
+            return
+        events_path = self.run_dir / "events.jsonl"
+        if not events_path.is_file():
+            self._append_log("warn", "上传", "没有 events.jsonl，跳过上传。")
+            return
+        try:
+            gz, sha, gz_bytes, raw_bytes = store.gzip_file(events_path)
+            metadata = build_metadata(
+                cfg=self.cfg, session=self.session,
+                test_session=self.test_session,
+                client_log_id=self.run_id, record=record,
+                test_item=record.get("test_item") or "",
+                gz_sha256=sha, gz_bytes=gz_bytes, raw_bytes=raw_bytes)
+            self.outbox.enqueue(
+                client_log_id=self.run_id,
+                test_session_token=self.test_session.test_session_token,
+                metadata=metadata, gz_bytes=gz,
+                tester=self.session.username,
+                server_url=self.client.base_url)
+            self.uploader.wake()
+            self._append_log("info", "上传", "已加入上传队列。")
+        except Exception as exc:                 # noqa: BLE001 —— 本地记录已落盘
+            self._append_log("error", "上传",
+                             f"入队失败（本地记录保留）：{exc}")
+
+    # ── 上传队列 ────────────────────────────────────────────────────────────
+    def _refresh_queue(self) -> None:
+        if self.uploader is None:
+            self.lbl_queue.setText("上传队列：未启用")
+            return
+        pending, permanent = self.uploader.counts(self.session.username)
+        self.lbl_queue.setText(f"上传队列：待上传 {pending}｜永久失败 {permanent}")
+        self.btn_requeue.setEnabled(permanent > 0)
+
+    def _retry_upload(self) -> None:
+        if self.uploader is not None:
+            self.uploader.wake()
+
+    def _requeue_upload(self) -> None:
+        if self.uploader is not None:
+            self.uploader.requeue_permanent(self.session.username)
+
+    # ── 日志 ────────────────────────────────────────────────────────────────
+    def _append_log(self, level: str, item: str, text: str,
+                    ts: str = "") -> None:
+        stamp = _short_time(ts) if ts else datetime.now().strftime("%H:%M:%S")
+        prefix = f"[{stamp}] " + (f"[{item}] " if item else "")
+        color = LOG_COLOR.get(str(level), LOG_COLOR["info"])
+        body = escape(prefix + str(text)).replace("\n", "<br/>")
+        self.log_view.appendHtml(f'<span style="color:{color};">{body}</span>')
+        bar = self.log_view.verticalScrollBar()
+        bar.setValue(bar.maximum())
+        if str(level) in ("warn", "error"):
+            self.tabs.setTabText(0, "运行日志 ●")
+
+    def _console_write(self, text: str) -> None:
+        if self.console is None:
+            return
+        try:
+            self.console.write(str(text))
+            self.console.flush()
+        except (ValueError, OSError):
+            pass
+
+    # ── 关闭 ────────────────────────────────────────────────────────────────
+    def closeEvent(self, event) -> None:
+        if self._busy:
+            answer = QMessageBox.question(
+                self, "测试进行中",
+                "当前测试尚未结束。关闭窗口会停止测试并释放设备，确定退出？",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+            if answer != QMessageBox.Yes:
+                event.ignore()
+                return
+        # 从这里开始真的退出：先掐掉会话闸门，再停运行器，最后停上传线程。
+        self._closing = True
+        if self.gate is not None and self.gate.isRunning():
+            self.gate.requestInterruption()
+            self.gate.wait(3000)
+        if self.run_client is not None and self.run_client.running():
+            self.run_client.estop()
+            if not self.run_client.wait(3000):
+                self.run_client.terminate()
+                if not self.run_client.wait(1500):
+                    self.run_client.kill()
+                    self.run_client.wait(1000)
+        if self.uploader is not None:
+            self.uploader.request_stop()
+            self.uploader.wait(3000)
+        if self._maint_worker is not None and self._maint_worker.isRunning():
+            self._maint_worker.wait(3000)
+        if self.console is not None:
+            try:
+                self.console.close()
+            except OSError:
+                pass
+            self.console = None
+        event.accept()
+
+
+def _short_time(iso: str) -> str:
+    try:
+        return datetime.fromisoformat(iso).strftime("%H:%M:%S")
+    except (TypeError, ValueError):
+        return time.strftime("%H:%M:%S")

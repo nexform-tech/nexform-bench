@@ -1,0 +1,45 @@
+English | [简体中文](port-map.zh-CN.md)
+
+This document maps the production-host scripts (`上位机测试项脚本/产线上位机`) to test items in this framework.
+
+# Port map
+
+## Full-arm tests (9/9 ported)
+
+| Source script | Item here | Status | Notes |
+| --- | --- | --- | --- |
+| `01_CAN复测.py` | `items/arm/015_can_retest.py` | ✅ | 7 axes present / frame refresh / faults; default 300 s |
+| `02_回零.py` | `items/arm/020_home.py` | ✅ | SDK `home()`, per-axis deviation |
+| `03_软件急停与复位.py` | `items/arm/030_estop.py` | ✅ | E-stop during J1 motion; latch / tail speed / restore |
+| `04_方向检查.py` | `items/arm/040_direction.py` | ✅ | Per-joint jog + crosstalk; step is configurable |
+| `05_零重力拖拽漂移.py` | `items/arm/050_zero_g.py` | ✅ | Per pose: movej → zero gravity → hold 3 s → measure each joint change; poses in `zero_g_poses` |
+| `06_关节满行程.py` | `items/arm/065_joint_range.py` | ✅ | Replays `assets/trajectories/joint_range/`; follow/overshoot/hold jitter |
+| `07_重复定位精度.py` | `items/arm/060_repeat.py` | ⚠ different metric | TCP spread instead of the dial-gauge readings |
+| `08_空载老化.py` | `items/arm/070_aging.py` | ✅ | Replays `traj_aging_all.csv`; temperature/faults; homes at the end |
+| `09_软限位截断.py` | `items/arm/080_soft_limit.py` | ✅ | Reads J1/J4 limits from firmware, drives past them, verifies clamping |
+
+Criteria come from the old `criteria.py` and the parameter names in each script's
+`main()`; trajectories come from `new_arm_joint_range_20261014`.
+
+## Pretest / motor / end effector (not ported yet)
+
+| Source script | Depends on | Status |
+| --- | --- | --- |
+| `前置测试.py` | Raw USB-CAN, **STM32 unplugged**; CAN stability / zero (0xFE+0xAA) / parameter write-back | Pending |
+| `电机测试.py` | Raw USB-CAN; identity gate / parameter sync / screening | Pending (`motor.can` / `motor.check` are only a minimal subset) |
+| `电机标ID.py` | Raw USB-CAN; write MST_ID/ESC_ID + save flash + read-back | Pending (flash write is irreversible) |
+| `末端测试.py` | Raw USB-CAN; detect gripper/hand, SN, cycles | Partial: cycle items exist; detection/SN pending |
+
+These depend on `litegrip.can` raw registers and flash writes, and need the STM32
+unplugged (pretest/motor) or an end effector attached. This bench currently has the
+full arm only, so the full-arm nine are delivered first.
+
+## Deliberate differences
+
+- **Repeatability**: the source uses dial-gauge readings; here it is the TCP spread
+  with a 0.5 mm limit. A dial-gauge item can be added if that exact method is required.
+- **Zero gravity**: fixed poses (`zero_g_poses`): movej to each pose, enter zero gravity, hold 3 s, measure each joint change; no operator dragging.
+- **Direction**: the source jogs 30° by default; here 2.9° (`step_rad` in
+  `hardware.yaml`). Use `--set step_rad=0.5` for a larger stroke.
+- **E-stop**: the motor-feedback criteria are ported; the manual "no coasting" check
+  is still recommended on the floor.

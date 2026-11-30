@@ -1,0 +1,70 @@
+# 硬件配置（测试项共用）
+#
+# 只放硬件相关的量：端口、ID、标定、位姿、动作幅度。
+# 判据默认值放在各测试项文件的 ITEM["criteria"]，现场覆盖用 config/criteria.yaml。
+#
+# 空列表 = 该项所需配置缺失，测试项会「跳过」而不是猜一个值去动设备。
+
+# SDK 源码目录（优先级高于环境里已装的同名包）。
+# ⚠ 本机有两份都叫 litegrip 的仓，裸 import 会落到旧的 gitee 那份；
+#    这里钉住规范仓，导入后还会断言 __file__ 确实落在这些目录里。
+# 换机器时改成该机的安装路径或源码路径；留空 = 直接用环境里装的。
+sdk_paths:
+  - "/home/llx/litearm-python/src"
+  - "/home/llx/litegrip-python/src"
+  - "/home/llx/linkerbot-python-sdk-main/src"
+
+arm:
+  # 空 = 自动探测 STM32 CDC（1d50:606f）；不再绑定 by-id。
+  # 需要固定某一台时才填 /dev/serial/by-id/...。
+  port: ""
+  speed: 0.2              # movej 速度倍率（0–1）
+  # 7 关节方向：+1 / -1；空 = 方向检查跳过。
+  directions: [1, 1, 1, 1, 1, 1, 1]
+  # 关节动作的小幅角度（rad），用于方向检查与急停。
+  step_rad: 0.05
+  # 零重力停位点位（arm.zero_g）：逐点 movej → 进零重力 → 等 3 s → 测变化。
+  zero_g_poses:
+    - [-0.901,  0.471, -0.779, -1.088, -0.158, -0.665,  0.018]
+    - [-0.836, -0.931, -0.391, -0.122,  0.724,  0.952,  0.014]
+    - [-0.490,  0.265, -0.768, -1.938,  0.340, -0.305,  0.243]
+  # 急停测试：J1 基座偏航是重力中性关节，急停后不会自由下坠。
+  estop_joint: 1
+  estop_motion_rad: 0.15
+  estop_delay_s: 0.4
+  # 位姿；空 = 依赖它的测试项跳过。
+  rest: []
+  test_a: [0.1, 0, 0, 0, 0, 0, 0]
+  test_b: [-0.1, 0, 0, 0, 0, 0, 0]
+
+gripper:
+  channel: "can0"
+  can_id: 8
+  # 标定文件路径；空 = 用 SDK 默认查找，找不到就拒绝动作。
+  calibration: ""
+  test_stroke_mm: 85.452
+  speed_mm_s: 40
+  cycles: 5
+
+hand:
+  driver: "l6"            # l6 | o6
+  side: "left"
+  interface: "can0"
+  fist_pose: [0, 0, 0, 0, 0, 0]
+  open_pose: [100, 50, 100, 100, 100, 100]
+  move_s: 1.5
+  thumb_delay_s: 0.5
+  cycles: 5
+
+motor:
+  channel: "can0"
+  can_id: 1
+  type: "DM4310"          # litegrip.can.MotorType 的成员名
+  kp: 30.0
+  kd: 1.0
+  move_rad: 0.05
+  move_s: 1.0
+
+end_effector:
+  # 本工位装的是哪种末端：gripper | hand（决定收尾项动作）
+  kind: "gripper"

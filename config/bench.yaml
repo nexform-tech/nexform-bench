@@ -1,0 +1,47 @@
+# NexForm 出厂测试台配置
+#
+# 所有相对路径都相对仓库根目录解析（见 src/nexform_bench/config.py）。
+
+app:
+  title: "NexForm 出厂测试台"
+  # production | validation
+  profile: "production"
+  fake: false
+  # 稳定台架标识，会写进每条运行记录与上传 metadata。
+  host_id: "bench-01"
+  product_model: "LiteArm"
+  device_serial: "unknown"
+  # 单个测试项的默认超时（秒）；测试项自己声明 timeout_s 时以测试项为准。
+  default_item_timeout_s: 600
+  # 测试项目录，按顺序扫描；后扫描的优先（items_local 覆盖 items，升级不冲现场改动）。
+  items_dirs: ["items", "items_local"]
+  # 本工位只加载这些测试项（glob，按 id 匹配）；空 = 全部加载。
+  # 这台工位只做整臂测试：
+  items_allow: ["arm.*"]
+  # 本工位不支持的测试项（glob，按 id 匹配）；界面里默认不勾选且不可勾选。
+  # 这台工位只接整臂，没有末端执行器、也没有单电机台架：
+  disabled_items: ["ee.*", "motor.*"]
+  logs_dir: "logs"
+  outbox_dir: "var/outbox"
+
+server:
+  base_url: "https://test.nexform.tech"
+  timeout_s: 15
+  # 生产环境锁定登录框里的服务器地址。
+  lock_url: true
+  # 一次运行上传一条记录；服务端 testItem 字段取第一个显式声明该项的测试项，
+  # 都没有声明时用这里的值。
+  default_test_item: "bench.run"
+  # 产品型号预检（GET /api/v1/product-models）。空列表 = 跳过预检。
+  product_models: []
+  retry_base_s: 30
+  retry_max_s: 3600
+  retry_jitter: 0.2
+  session_retry_attempts: 3
+  mock:
+    # 正常启动是否自动拉起本机占位服务（仅 base_url 指向本机时有意义）。
+    autostart: false
+    host: "127.0.0.1"
+    port: 8765
+    users_file: "server/users.json"
+    upload_dir: "var/mock_uploads"
