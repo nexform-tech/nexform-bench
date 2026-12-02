@@ -191,7 +191,11 @@ class _ArmStateSampler(threading.Thread):
         self._arm = arm
         self._emit = emit
         self._port = str(port or "")
-        self._stop = threading.Event()
+        # ⚠ 不能叫 `_stop`：`threading.Thread` 自己有一个内部方法 `_stop()`，
+        # 3.12 的 `join()` 会调用它；把实例属性覆盖成 Event 会让 join 抛
+        # `TypeError: 'Event' object is not callable`（CI 的 3.12 抓到，
+        # 本机 3.13 因实现变更没有这条路径）。
+        self._stop_evt = threading.Event()
         self._lock = threading.Lock()
         self._last_fp = None
         self._last_emit = 0.0
@@ -202,10 +206,10 @@ class _ArmStateSampler(threading.Thread):
         self._detail_retry_at = 0.0
 
     def stop(self) -> None:
-        self._stop.set()
+        self._stop_evt.set()
 
     def run(self) -> None:
-        while not self._stop.wait(STATE_SAMPLE_S):
+        while not self._stop_evt.wait(STATE_SAMPLE_S):
             self.sample()
 
     def sample(self, *, force: bool = False) -> None:

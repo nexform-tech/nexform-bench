@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -145,6 +146,13 @@ def test_status_fields_without_detail_stays_serialisable():
     assert fields["joint_fault"] == 0
     assert fields["fault_axes"] == []
     assert fields["has_fault_detail"] is False
+
+
+def test_sampler_does_not_shadow_thread_internals():
+    """3.12 的 `Thread.join()` 会调用 `self._stop()`；实例属性不能覆盖它。"""
+    sampler = bench_hw._ArmStateSampler(object(), lambda _event: None, "")
+    assert "_stop" not in vars(sampler)
+    assert isinstance(sampler._stop_evt, threading.Event)
 
 
 pytestmark = pytest.mark.filterwarnings("ignore::DeprecationWarning")
