@@ -21,6 +21,7 @@ NexForm Bench 是 NexForm 产品体系的出厂测试台。它让操作员登录
 | 测试项契约 `runner/manifest.py` | 一个 `.py` + `ITEM` 字典 + `run(ctx)` | 无 |
 | 测试项 `items/**` | 全部测试逻辑与硬件操作 | litearm / litegrip / LinkerHand SDK |
 | 硬件会话 `items/_common/bench_hw.py` | 钉住 SDK、打开/关闭会话、注册安全回调、运行中采样 `arm_state` | 三个 SDK |
+| 产线工具 `production/` | 激活、擦除激活（DFU）、烧录固件（pyocd）、参数辨识；只有 CLI，不进入测试运行 | litearm、pyusb、pyocd、外部工具链 |
 | 故障页 `app/fault_page.py` | 逐轴故障原因/处置、事件历史、清故障/复位/只读读取 | PyQt5、`maintenance.py` |
 | 台账与日志 `ledger/store.py` | `run.json` / `events.jsonl` / 单项日志 / `index.jsonl` | 本地磁盘 |
 | 服务端客户端 `server/` | 登录、建测试会话、multipart 上传、outbox 重试、GET 对账 | `litearm-production-server` API |
@@ -29,7 +30,7 @@ NexForm Bench 是 NexForm 产品体系的出厂测试台。它让操作员登录
 ## 数据流
 
 1. 操作员登录，主界面在**独立子进程**里发现测试项清单（上位机不导入测试项代码）。
-2. 操作员勾选、排序，点「开始测试」。
+2. 操作员在当前目录 Tab 页（一个脚本目录一个 Tab）里勾选、排序，点「开始测试」；只运行该页勾选的项。
 3. 上位机创建测试会话，然后启动一个运行器子进程。
 4. 子进程按顺序执行；每条事件同时写入 `events.jsonl`、单项日志和 stdout 协议流。
    机械臂会话还会定期发 `arm_state`（模式/使能/断轴位图/故障原因），驱动底部「故障」页；
@@ -37,6 +38,9 @@ NexForm Bench 是 NexForm 产品体系的出厂测试台。它让操作员登录
 5. 人工确认通过 `ask` 事件发到界面，界面向子进程回 `answer`。
 6. 运行结束，上位机写 `run.json`、追加 `index.jsonl`，把 `events.jsonl` 压缩后放进上传队列。
 7. 上传线程异步发送；失败的条目留在 outbox，按退避重试。
+
+产线操作（激活、擦除激活、烧录、辨识）刻意不在这条流程里：它们是
+`production/` 下的 CLI 命令，每次只占一次设备，不写运行记录、不产生上传。
 
 ## 进程与安全
 

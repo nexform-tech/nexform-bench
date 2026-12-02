@@ -10,6 +10,8 @@
 - Git。
 - 运行 PyQt5 上位机需要桌面会话；测试项与自动化测试是无头的。
 - 跑真实硬件时，还需要三套 SDK：`litearm-python`、`litegrip-python`、LinkerHand SDK。
+- 可选：IMU 方向检查要 `numpy`（`.[imu]`）；擦除激活要 `pyusb` +
+  `libusb-package`（`.[production]`）；烧录固件要另行安装 `pyocd`。
 
 ## 1. 安装依赖
 
@@ -17,6 +19,9 @@
 python3.12 -m venv .venv
 . .venv/bin/activate
 pip install -e ".[test]"
+# 可选功能
+pip install -e ".[imu]"          # WT9011DCL IMU 方向检查
+pip install -e ".[production]"   # DFU 擦除激活
 ```
 
 ## 2. 验证
@@ -37,8 +42,10 @@ PYTHONPATH=src python -m nexform_bench --check
 ## 3. 配置
 
 - `config/bench.yaml`：标题、台架号、型号、服务端、上传重试、占位服务、本工位禁用项（`disabled_items`，glob）。
-- `config/hardware.yaml`：SDK 路径、串口、CAN、夹爪标定、位姿、动作幅度。
+- `config/hardware.yaml`：SDK 路径、串口、CAN、夹爪标定、位姿、动作幅度、IMU。
 - `config/criteria.yaml`：现场判据覆盖。
+- `config/production.yaml`：激活服务与联系人、烧录/辨识工具路径。从
+  `config/production.yaml.example` 复制；真实文件已 gitignore。
 
 本机有两份同名 `litegrip` 时，务必用 `sdk_paths` 钉住规范仓；`--check` 会抓出错误的副本。
 
@@ -62,12 +69,15 @@ PYTHONPATH=src python -m nexform_bench --fake
 
 1. `arm.pretest`：只读，确认固件、授权、关节参数。
 2. `arm.home`：回零。
-3. `arm.direction`、`arm.zero_g`：小幅动作与漂移。
+3. `arm.direction`、`arm.zero_g`：小幅动作与漂移。要用 IMU 判据时先设
+   `imu.enabled: true` 并确认 `imu.cal_file`。
 4. `arm.estop`：手放物理急停，先在 J1 上做。
 5. `arm.repeat`：先填 `test_a` / `test_b` 位姿。
 6. `arm.finalizer`：回零并保持使能。
 
-每次只勾一个测试项。
+每次只勾一个测试项。`arm.motor_zero` 是破坏性产线步骤（固件 ≥ 1.14.2、写电机
+Flash），必须单独跑并有人托住轴。产线服务命令见
+[产线工具](production-tools.zh-CN.md)。
 
 ## 排障
 

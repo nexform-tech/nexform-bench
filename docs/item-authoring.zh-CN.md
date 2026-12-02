@@ -9,6 +9,7 @@
 - 一个测试项 = 一个 `.py` 文件，放在 `items/` 下，按域建子目录（`arm/`、`ee/`、`motor/`）。
 - `items_local/` 是现场覆盖层：同名 `id` 覆盖 `items/`，软件升级不会冲掉现场改动。
 - 文件名与目录名以 `_` 开头的会被跳过；共享代码放 `items/_common/`。
+- 界面把脚本所在目录显示为 **Tab 页**（`arm`、`ee`、`motor`……）；页名就是目录名，把文件移到别的目录，页就跟着变。
 - 发现阶段会**导入**文件，所以文件顶层不能碰硬件、不能弹窗、不能长时间阻塞。
 
 ```text
@@ -105,6 +106,8 @@ with hw.arm_session(ctx, enable=True) as arm:
 | `hand_session(ctx)` | LinkerHand SDK | 绕开顶层 `__init__` 的重依赖 |
 | `motor_bus(ctx)` | litegrip.can | 单电机/CAN；注册失能回调 |
 
+- 末端 IMU 不是会话：`items/_common/imu.py` 提供维特 USB 驱动与标定数学，
+  只被 `arm.direction` 使用；只有 `imu.enabled` 为 true 时才需要 `numpy`。
 - SDK 来源由 `config/hardware.yaml` 的 `sdk_paths` 钉住；导入后断言 `__file__`。
 - 每次运行的实际 SDK 路径会写进运行日志。
 - 硬件参数（端口、ID、标定、位姿、动作幅度）都放 `config/hardware.yaml`；

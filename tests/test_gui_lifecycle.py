@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import time
 from pathlib import Path
 
 from PyQt5.QtWidgets import QMessageBox
@@ -48,6 +47,11 @@ def _make_window(tmp_path, *, checked, retries=1, stop_server=False):
                         uploader=uploader, outbox=outbox, fake=True)
     window.checked = set(checked)
     window._render_table()
+    if checked:
+        # 开始测试只跑当前 Tab 页：切到被勾选项所在的目录页。
+        group = window._group_of(next(iter(checked)))
+        if group in window.item_tables:
+            window.item_tabs.setCurrentWidget(window.item_tables[group])
     return window, uploader, server, cfg
 
 

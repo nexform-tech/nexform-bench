@@ -9,6 +9,7 @@ This guide explains how to write, debug and ship a test item. It is written for 
 - One test item = one `.py` file under `items/`, grouped by domain (`arm/`, `ee/`, `motor/`).
 - `items_local/` is the field overlay: an item with the same `id` overrides `items/`, so upgrades never erase field changes.
 - Files and directories whose names start with `_` are skipped; shared code lives in `items/_common/`.
+- The host shows each script **directory as a tab** (`arm`, `ee`, `motor`, ...); tabs are derived dynamically, so moving a file to another directory moves it to that tab.
 - Discovery **imports** each file, so the top level must not touch hardware, show dialogs or block.
 
 ```text
@@ -104,6 +105,9 @@ with hw.arm_session(ctx, enable=True) as arm:
 | `hand_session(ctx)` | LinkerHand SDK | Bypasses the heavy top-level `__init__` |
 | `motor_bus(ctx)` | litegrip.can | Single motor/CAN; registers a disable callback |
 
+- The end-effector IMU is not a session: `items/_common/imu.py` provides the
+  WitMotion USB driver and calibration math, used only by `arm.direction`.
+  `numpy` is needed only when `imu.enabled` is true.
 - `config/hardware.yaml` `sdk_paths` pins the SDK sources; imports assert `__file__`.
 - The actual SDK paths are recorded in every run log.
 - Hardware parameters (port, IDs, calibration, poses, motion amplitudes) live in `config/hardware.yaml`. When configuration is missing, `ctx.skip` — **never guess**.

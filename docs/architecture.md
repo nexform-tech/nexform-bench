@@ -19,6 +19,7 @@ The bench must keep working when the server is offline, and the team must be abl
 | Item contract `runner/manifest.py` | One `.py` with an `ITEM` dict and `run(ctx)` | None |
 | Test items `items/**` | All test logic and hardware access | litearm / litegrip / LinkerHand SDK |
 | Hardware sessions `items/_common/bench_hw.py` | Pin SDKs, open/close sessions, register safety callbacks, sample `arm_state` during runs | The three SDKs |
+| Production tools `production/` | Activation, license erase (DFU), firmware flash (pyocd), parameter identification; CLI only, never in a test run | litearm, pyusb, pyocd, external toolchain |
 | Fault page `app/fault_page.py` | Per-axis fault reason/action, event history, clear/reset/read snapshot | PyQt5, `maintenance.py` |
 | Ledger and logs `ledger/store.py` | `run.json` / `events.jsonl` / per-item logs / `index.jsonl` | Local disk |
 | Server client `server/` | Login, test sessions, multipart upload, outbox retry, GET reconciliation | `litearm-production-server` API |
@@ -27,13 +28,17 @@ The bench must keep working when the server is offline, and the team must be abl
 ## Data flow
 
 1. The operator signs in; the host discovers items in a **separate subprocess** (the host never imports item code).
-2. The operator selects and orders items, then starts the run.
+2. The operator selects and orders items inside the current directory tab (one tab per script directory), then starts the run; only that tab's checked items run.
 3. The host creates a test session and starts one runner subprocess.
 4. The subprocess executes items in order; each event goes to `events.jsonl`, the per-item log, and the stdout protocol stream.
    An arm session also emits periodic `arm_state` events (mode / enabled / fault bitmap / reasons) that drive the **Fault** tab; the host never touches the CDC during a run, only via an idle read snapshot.
 5. Operator questions arrive as `ask` events; the host answers with `answer` messages.
 6. When the run ends, the host writes `run.json`, appends `index.jsonl`, and enqueues the gzipped `events.jsonl`.
 7. The upload thread sends asynchronously; failures stay in the outbox and retry with backoff.
+
+Production operations (activation, license erase, flashing, identification) are
+deliberately outside this flow: they are CLI commands under `production/`, they
+hold the device once, and they write no run record or upload.
 
 ## Process and safety
 

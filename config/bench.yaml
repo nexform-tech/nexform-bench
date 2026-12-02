@@ -15,12 +15,16 @@ app:
   default_item_timeout_s: 600
   # 测试项目录，按顺序扫描；后扫描的优先（items_local 覆盖 items，升级不冲现场改动）。
   items_dirs: ["items", "items_local"]
-  # 本工位只加载这些测试项（glob，按 id 匹配）；空 = 全部加载。
+  # 本工位启用的测试项（glob，按 id 匹配）；空 = 全部启用。
+  # 其余项仍会显示在列表里（按脚本目录动态分组），默认不勾选，但操作员
+  # 可以手工勾选强制本次运行。
   # 这台工位只做整臂测试：
   items_allow: ["arm.*"]
-  # 本工位不支持的测试项（glob，按 id 匹配）；界面里默认不勾选且不可勾选。
-  # 这台工位只接整臂，没有末端执行器、也没有单电机台架：
-  disabled_items: ["ee.*", "motor.*"]
+  # 本工位不支持的测试项（glob，按 id 匹配）；界面里默认不勾选，
+  # 但操作员可以手工勾选强制本次运行（危险项自身仍会二次确认）。
+  # 这台工位只接整臂，没有末端执行器、也没有单电机台架。
+  # arm.motor_zero 写电机 Flash 零点、不可逆，默认不勾选。
+  disabled_items: ["ee.*", "motor.*", "arm.motor_zero"]
   logs_dir: "logs"
   outbox_dir: "var/outbox"
 

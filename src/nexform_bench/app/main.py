@@ -112,10 +112,19 @@ def _doctor(cfg) -> int:
         data = list_items(cfg.items_dirs)
         items = list(data.get("items") or [])
         allow = list(getattr(cfg, "items_allow", []) or [])
-        active = [item for item in items
-                  if not allow or any(fnmatch.fnmatch(str(item.get("id")), p)
-                                      for p in allow)]
-        print(f"发现测试项：{len(items)}；本工位启用：{len(active)}")
+        disabled_patterns = list(getattr(cfg, "disabled_items", []) or [])
+
+        def _disabled(item_id: str) -> bool:
+            return any(fnmatch.fnmatch(str(item_id), p)
+                       for p in disabled_patterns)
+
+        allowed = [item for item in items
+                   if not allow or any(fnmatch.fnmatch(str(item.get("id")), p)
+                                       for p in allow)]
+        active = [item for item in allowed
+                  if not _disabled(str(item.get("id")))]
+        print(f"发现测试项：{len(items)}；本工位启用：{len(active)}；"
+              f"禁用：{len(allowed) - len(active)}")
         if allow:
             print("启用的 id：" + ", ".join(str(i.get("id")) for i in active))
         for err in data.get("errors") or []:

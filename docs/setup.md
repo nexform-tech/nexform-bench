@@ -10,6 +10,9 @@ This guide explains how to install, verify and run NexForm Bench.
 - Git.
 - A desktop session to run the PyQt5 host; tests and test items are headless.
 - For real hardware: `litearm-python`, `litegrip-python` and the LinkerHand SDK.
+- Optional: `numpy` for the IMU direction check (`.[imu]`), `pyusb` +
+  `libusb-package` for license erase (`.[production]`), and `pyocd` for
+  firmware flashing.
 
 ## 1. Install dependencies
 
@@ -17,6 +20,9 @@ This guide explains how to install, verify and run NexForm Bench.
 python3.12 -m venv .venv
 . .venv/bin/activate
 pip install -e ".[test]"
+# optional feature sets
+pip install -e ".[imu]"          # WT9011DCL IMU direction check
+pip install -e ".[production]"   # pyusb for DFU license erase
 ```
 
 ## 2. Verify
@@ -37,8 +43,10 @@ Expected: all tests pass and `--check` exits 0.
 ## 3. Configuration
 
 - `config/bench.yaml`: title, station, model, server, upload retry, local mock.
-- `config/hardware.yaml`: SDK paths, serial port, CAN, gripper calibration, poses, motion amplitudes.
+- `config/hardware.yaml`: SDK paths, serial port, CAN, gripper calibration, poses, motion amplitudes, IMU.
 - `config/criteria.yaml`: field criterion overrides.
+- `config/production.yaml`: activation service and contact, flash/identify tool
+  paths. Copy from `config/production.yaml.example`; the real file is gitignored.
 
 When the machine has two repositories named `litegrip`, pin the canonical one in `sdk_paths`; `--check` catches the wrong copy.
 
@@ -62,12 +70,16 @@ PYTHONPATH=src python -m nexform_bench --fake
 
 1. `arm.pretest`: read-only; firmware, license, joint parameters.
 2. `arm.home`: homing.
-3. `arm.direction`, `arm.zero_g`: small moves and drift.
+3. `arm.direction`, `arm.zero_g`: small moves and drift. For the IMU criterion,
+   set `imu.enabled: true` and check `imu.cal_file` before starting.
 4. `arm.estop`: hand on the physical e-stop; start on J1.
 5. `arm.repeat`: fill `test_a` / `test_b` poses first.
 6. `arm.finalizer`: home and keep enabled.
 
-Select one item at a time.
+Select one item at a time. `arm.motor_zero` is a destructive production step
+(firmware ≥ 1.14.2, motor flash write); run it on its own with an operator
+holding the axis. Production service commands are documented in
+[Production tools](production-tools.md).
 
 ## Troubleshooting
 
