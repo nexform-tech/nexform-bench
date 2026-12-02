@@ -1,0 +1,44 @@
+# 产线服务配置模板
+#
+# 复制为 config/production.yaml 后填写真实联系人信息。
+# config/production.yaml 已被 .gitignore 忽略，不会提交。
+# 加载时会拒绝 REPLACE_ME 占位符与不合规的联系人字段。
+#
+# 只有「云端领取激活凭据」需要 activation 段；烧录/辨识可只填工具路径。
+
+activation:
+  # 激活服务根地址（必须 https）。程序会追加 /api/v1/license。
+  url: "https://act.nexform.tech"
+  # 只认当前上位机支持的同意书版本。
+  consent:
+    granted: true
+    text_version: "draft-4"
+  # 云端领取凭据时提交给激活服务；请填写真实信息。
+  contact:
+    name: "REPLACE_ME"
+    phone: "REPLACE_ME"
+    organization: "REPLACE_ME"
+    wechatId: ""
+    email: "REPLACE_ME"
+    region: "REPLACE_ME"
+    industry: ""
+    purpose: ""
+  diagnostics:
+    studio: "nexform-bench"
+    sdk: "litearm-python"
+    firmware: ""
+
+flash:
+  # 留空 = 从 PATH / ~/.local/bin 找 pyocd。
+  pyocd: ""
+  target: "stm32h723xx"
+  frequency: "400k"
+  # H723 的 halt/under-reset 会因 DBGMCU ID 读 0 失败，默认 attach。
+  connect: "attach"
+  addr: "0x08000000"
+
+identify:
+  # 10_identify 与 litearm-cpp 所在目录；留空 = 自动搜索。
+  bin_dir: ""
+  # litearm-ident-gui 仓库根；留空 = 自动搜索。
+  repo: ""

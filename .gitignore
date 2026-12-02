@@ -11,3 +11,5 @@ build/
 logs/
 reports/
 var/
+# 真实联系人/激活服务地址，只提交 .example
+config/production.yaml

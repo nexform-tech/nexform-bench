@@ -44,6 +44,9 @@ class RobotState:
         self.fault_reason = []
         self.drop_hold_reason = 0
         self.joints = [_Joint() for _ in range(7)]
+        for joint in self.joints:
+            # DM 状态字：1 = 使能正常，0 = 未使能；自动标零的使能判据要求全 1。
+            joint.err = 1 if enabled else 0
         for index, value in enumerate(q):
             self.joints[index].q = float(value)
         for index, value in enumerate(dq):
@@ -106,6 +109,11 @@ _QMIN = [-2.809547, -1.727547, -2.809547, -3.071547,
          -2.809547, -1.553547, -1.553547]
 _QMAX = [2.809547, 1.727547, 2.809547, 0.017547,
          2.809547, 1.553547, 1.553547]
+#: 物理硬限位（自动标零撞挡用）：软限位放宽后仍不能越过。
+_HARD_MIN = [-2.827433, -1.745329, -2.827433, -3.089233,
+             -2.827433, -1.570796, -1.570796]
+_HARD_MAX = [2.827433, 1.745329, 2.827433, 0.034907,
+             2.827433, 1.570796, 1.570796]
 
 
 class JointParam:
@@ -120,11 +128,25 @@ class JointParam:
 
 
 class _Params:
+    """假参数区：软限位可读写，用于自动标零的放宽/恢复路径。"""
+
+    def __init__(self, arm):
+        self._arm = arm
+
     def all_joint_params(self):
-        return [JointParam(index) for index in range(7)]
+        return [JointParam(index,
+                           q_min=self._arm._limits[0][index],
+                           q_max=self._arm._limits[1][index])
+                for index in range(7)]
 
     def get_joint_param(self, idx, timeout=1.0):
-        return Msg(JointParam(idx))
+        return Msg(JointParam(idx,
+                              q_min=self._arm._limits[0][idx],
+                              q_max=self._arm._limits[1][idx]))
+
+    def set_joint_limits(self, idx, q_min, q_max):
+        self._arm._limits[0][idx] = float(q_min)
+        self._arm._limits[1][idx] = float(q_max)
 
 
 class LicenseInfo:
@@ -163,7 +185,7 @@ class _ZeroG:
 
 class Arm:
     n = 7
-    firmware = "Litearm1.5.0-7J"
+    firmware = "Litearm1.14.2-7J"
 
     def __init__(self, port=None, **kwargs):
         self.port = port
@@ -171,6 +193,7 @@ class Arm:
         self._dq = [0.0] * 7
         self._enabled = False
         self._mode = 0
+        self._limits = (list(_QMIN), list(_QMAX))
         self.zero_g_active_flag = False
 
     # ── 生命周期 ────────────────────────────────────────────────────────────
@@ -234,8 +257,23 @@ class Arm:
         return self.get_status_now()
 
     def move_js(self, q, dq=None, tau_ff=None):
-        self._q = [max(_QMIN[i], min(_QMAX[i], float(v)))
+        self._q = [max(self._limits[0][i], min(self._limits[1][i], float(v)))
                    for i, v in enumerate(q)]
+
+    def send_mit_all(self, q, dq, kp, kd, tau):
+        """假 MIT：目标立即跟到（软限位内，且撞物理硬限位后停住）。"""
+        self._q = [
+            max(_HARD_MIN[i], min(_HARD_MAX[i],
+                                 max(self._limits[0][i],
+                                     min(self._limits[1][i], float(v)))))
+            for i, v in enumerate(q)]
+        self._dq = [0.0] * 7
+
+    def motor_zero(self, axes=None, timeout=None):
+        for axis in (axes or range(7)):
+            self._q[int(axis)] = 0.0
+        self._mode = 0
+        return Msg(RobotState(self._q, self._dq, self._enabled, self._mode))
 
     def get_tcp(self, timeout=0.6):
         return Msg((self._q[0] * 100.0, self._q[1] * 100.0,
@@ -246,4 +284,4 @@ class Arm:
 
     @property
     def params(self):
-        return _Params()
+        return _Params(self)
