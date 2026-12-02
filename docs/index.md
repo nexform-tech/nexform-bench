@@ -6,14 +6,18 @@ This directory documents NexForm Bench for factory operators and integrators.
 
 ## Start here
 
-- [Setup](setup.md): install, verify and run the scaffold.
-- [Architecture](architecture.md): components, data flow and boundaries.
+- [Setup](setup.md): install, `--check`, run modes, real-hardware bring-up order.
+- [Architecture](architecture.md): components, data flow, process and safety, log layout.
+
+- [Port map](port-map.md): source scripts → items, differences and pending ports.
 
 ## Tasks
 
-- Add a test item: a Python program plus a manifest, discovered by the runner (planned).
-- Run a test flow: sign in, select a station/device and items (planned).
+- [Authoring test items](item-authoring.md): one `.py` per item, `ITEM` manifest, `ctx` API, criteria, hardware sessions, debugging.
+- Run tests: sign in, select, reorder, start; run history filters by date, item and script.
 
 ## Reference
 
 - [Repository README](../README.md)
+- [Hardware configuration](../config/hardware.yaml)
+- [Items directory](../items/)

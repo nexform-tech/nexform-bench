@@ -1,0 +1,134 @@
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+
+
+from nexform_bench.app.main_window import MainWindow
+from nexform_bench.config import load_config
+from nexform_bench.mock_auth_server import MockAuthServer
+from nexform_bench.server.client import ServerClient
+from nexform_bench.server.outbox import Outbox
+from nexform_bench.server.uploader import OutboxUploader
+
+REPO = Path(__file__).resolve().parents[1]
+DEMO = REPO / "items"
+
+
+def _pump(app, predicate, timeout=45.0, label="条件"):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        app.processEvents()
+        if predicate():
+            return True
+        time.sleep(0.02)
+    raise TimeoutError(f"等待{label}超时")
+
+
+def test_full_run_then_upload(qt_app, tmp_path):
+    server = MockAuthServer(REPO / "server" / "users.json",
+                            tmp_path / "uploads", "127.0.0.1", 0)
+    server.start()
+    try:
+        client = ServerClient(server.url, timeout=5)
+        session = client.login("tester", "litearm123")
+
+        cfg = load_config()
+        cfg.items_allow = []
+        cfg.fake = False          # 不短路，让测试项走完整逻辑（假 SDK）
+        cfg.host_id = "bench-e2e"
+        cfg.logs_dir = tmp_path / "logs"
+        cfg.outbox_dir = tmp_path / "outbox"
+        cfg.items_dirs = [DEMO]
+
+        outbox = Outbox(cfg.outbox_dir)
+        uploader = OutboxUploader(client, outbox, cfg)
+        uploader.start()
+        try:
+            window = MainWindow(cfg, session, client,
+                                uploader=uploader, outbox=outbox, fake=True)
+            window.checked = {"demo.hello", "demo.finalizer"}
+            window._render_table()
+            window._on_start()
+
+            _pump(qt_app, lambda: window._run_done, label="运行结束")
+            assert window.run_dir is not None
+            record = json.loads(
+                (window.run_dir / "run.json").read_text(encoding="utf-8"))
+            assert record["result"] == "pass"
+            assert record["item_ids"] == ["demo.hello", "demo.finalizer"]
+            assert record["scripts"][0].endswith("010_hello.py")
+            assert (window.run_dir / "items" /
+                    "00_demo.hello.log").is_file()
+
+            _pump(qt_app, lambda: outbox.counts() == (0, 0)
+                  and not list(outbox.root.glob("*.json")),
+                  label="上传完成")
+            uploaded = list((tmp_path / "uploads").rglob("*"))
+            assert any(p.is_file() for p in uploaded), "服务端没有收到上传"
+        finally:
+            uploader.request_stop()
+            uploader.wait(3000)
+    finally:
+        server.stop()
+
+
+def test_gui_full_run_with_fake_sdk(qt_app, tmp_path, monkeypatch):
+    """界面 → 子进程 → 假 SDK → 台账 → 上传，整条链路跑真实测试项。"""
+    import yaml
+
+    from item_fixtures import CRITERIA, FAKE_SDK, HARDWARE, REAL_ITEMS
+
+    hw_config = tmp_path / "hardware.yaml"
+    hw_config.write_text(yaml.safe_dump(HARDWARE, allow_unicode=True),
+                         encoding="utf-8")
+    criteria = tmp_path / "criteria.yaml"
+    criteria.write_text(yaml.safe_dump(CRITERIA, allow_unicode=True),
+                        encoding="utf-8")
+    monkeypatch.setenv("NEXFORM_BENCH_SDK_PATHS", str(FAKE_SDK))
+    monkeypatch.setenv("NEXFORM_BENCH_HW_CONFIG", str(hw_config))
+    monkeypatch.setenv("NEXFORM_BENCH_CRITERIA_FILE", str(criteria))
+    monkeypatch.setenv("NEXFORM_BENCH_AUTO_CONFIRM", "1")
+
+    server = MockAuthServer(REPO / "server" / "users.json",
+                            tmp_path / "uploads", "127.0.0.1", 0)
+    server.start()
+    try:
+        client = ServerClient(server.url, timeout=5)
+        session = client.login("tester", "litearm123")
+
+        cfg = load_config()
+        cfg.items_allow = []
+        cfg.fake = False          # 不短路，让测试项走完整逻辑（假 SDK）
+        cfg.host_id = "bench-e2e"
+        cfg.logs_dir = tmp_path / "logs"
+        cfg.outbox_dir = tmp_path / "outbox"
+        cfg.items_dirs = [DEMO]
+
+        outbox = Outbox(cfg.outbox_dir)
+        uploader = OutboxUploader(client, outbox, cfg)
+        uploader.start()
+        try:
+            window = MainWindow(cfg, session, client,
+                                uploader=uploader, outbox=outbox, fake=False)
+            window.checked = set(REAL_ITEMS)
+            window._render_table()
+            window._on_start()
+
+            _pump(qt_app, lambda: window._run_done, timeout=90, label="运行结束")
+            record = json.loads(
+                (window.run_dir / "run.json").read_text(encoding="utf-8"))
+            assert record["result"] == "pass"
+            assert len(record["items"]) == len(REAL_ITEMS)
+            statuses = {item["status"] for item in record["items"]}
+            assert statuses <= {"pass", "skip"}, statuses
+
+            _pump(qt_app, lambda: outbox.counts() == (0, 0)
+                  and not list(outbox.root.glob("*.json")),
+                  timeout=30, label="上传完成")
+        finally:
+            uploader.request_stop()
+            uploader.wait(3000)
+    finally:
+        server.stop()

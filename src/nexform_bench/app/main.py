@@ -1,0 +1,221 @@
+# -*- coding: utf-8 -*-
+"""上位机入口：登录 → 执行框架主窗口。
+
+    nexform-bench                  # 正常启动
+    nexform-bench --fake           # 不碰硬件，强制本机占位服务
+    nexform-bench --server URL     # 覆盖产线服务器地址
+    nexform-bench --offscreen      # 离屏（自动化测试用）
+"""
+from __future__ import annotations
+
+import argparse
+import fnmatch
+import io
+import os
+import sys
+from pathlib import Path
+
+from ..config import load_config, use_local_mock
+
+
+def _parse_args(argv=None):
+    ap = argparse.ArgumentParser(description="NexForm 出厂测试台上位机")
+    ap.add_argument("--config", default="", help="配置文件，默认 config/bench.yaml")
+    ap.add_argument("--profile", default="", help="运行档位（production/validation）")
+    ap.add_argument("--server", default="", help="覆盖产线服务器地址")
+    ap.add_argument("--no-mock-server", action="store_true",
+                    help="不自动启动本机占位服务")
+    ap.add_argument("--fake", action="store_true",
+                    help="fake 模式：不碰硬件，强制本机占位服务")
+    ap.add_argument("--mock", action="store_true",
+                    help="用本机占位认证服务，但照常操作真实硬件（真机联调用）")
+    ap.add_argument("--offscreen", action="store_true", help="离屏运行")
+    ap.add_argument("--check", action="store_true", help="只做部署自检后退出")
+    return ap.parse_args(argv)
+
+
+def _sdk_report(cfg) -> bool:
+    """检查测试项会用到的 SDK 实际来源（本机有两份同名包，必须核对）。"""
+    print("SDK：")
+    for directory in cfg.items_dirs:
+        if str(directory) not in sys.path:
+            sys.path.insert(0, str(directory))
+    try:
+        from _common import bench_hw as hw
+    except Exception as exc:                     # noqa: BLE001
+        print(f"  - 无法加载 items/_common：{exc}")
+        return False
+
+    paths = hw.sdk_paths()
+    hw.ensure_sdk_paths()                        # 真正把钉住的目录放进 sys.path
+    print("  sdk_paths：" + (", ".join(str(p) for p in paths)
+                             or "（空 = 用环境里装的）"))
+    ok = True
+    for module_name, label in (("litearm", "litearm"),
+                               ("litegrip", "litegrip"),
+                               ("litegrip.can", "litegrip.can")):
+        try:
+            module = __import__(module_name, fromlist=["*"])
+            hw.verify_origin(module, label)
+            print(f"  - {label}: {module.__file__}")
+        except Exception as exc:                 # noqa: BLE001
+            ok = False
+            print(f"  - {label}: ✗ {exc}")
+    try:
+        print(f"  - linkerbot: {hw._hand_root()}")
+    except Exception as exc:                     # noqa: BLE001
+        ok = False
+        print(f"  - linkerbot: ✗ {exc}")
+    try:
+        configured = str(hw.section("arm").get("port") or "").strip()
+        if configured:
+            exists = Path(configured).exists()
+            print(f"  - arm.port: {configured}"
+                  f"（{'存在' if exists else '不存在，运行时自动探测'}）")
+        else:
+            try:
+                import litearm
+                found = litearm.find_cdc_port() or ""
+                print(f"  - arm.port: 自动探测 → {found or '未找到'}")
+                if not found:
+                    ok = False
+            except Exception as exc:             # noqa: BLE001
+                ok = False
+                print(f"  - arm.port: 自动探测失败：{exc}")
+    except Exception as exc:                     # noqa: BLE001
+        print(f"  - arm.port: ✗ {exc}")
+    return ok
+
+
+def _writable(label: str, path) -> bool:
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+        probe = path / ".write_test"
+        probe.write_text("x", encoding="utf-8")
+        probe.unlink()
+        print(f"{label}：{path}（可写）")
+        return True
+    except OSError as exc:
+        print(f"{label}：{path}（不可写：{exc}）")
+        return False
+
+
+def _doctor(cfg) -> int:
+    ok = True
+    print(f"配置文件根目录：{cfg.root}")
+    print(f"测试项目录：{', '.join(str(p) for p in cfg.items_dirs)}")
+    for path in cfg.items_dirs:
+        if not path.exists():
+            print(f"  - 目录不存在：{path}")
+    try:
+        from .run_client import list_items
+        data = list_items(cfg.items_dirs)
+        items = list(data.get("items") or [])
+        allow = list(getattr(cfg, "items_allow", []) or [])
+        active = [item for item in items
+                  if not allow or any(fnmatch.fnmatch(str(item.get("id")), p)
+                                      for p in allow)]
+        print(f"发现测试项：{len(items)}；本工位启用：{len(active)}")
+        if allow:
+            print("启用的 id：" + ", ".join(str(i.get("id")) for i in active))
+        for err in data.get("errors") or []:
+            ok = False
+            print(f"  - 清单错误：{err.get('path')}：{err.get('error')}")
+    except Exception as exc:                     # noqa: BLE001
+        ok = False
+        print(f"  - 测试项发现失败：{exc}")
+    ok = _sdk_report(cfg) and ok
+    ok = _writable("日志目录", cfg.logs_dir) and ok
+    ok = _writable("上传队列", cfg.outbox_dir) and ok
+    print(f"服务端：{cfg.server_base_url}")
+    return 0 if ok else 1
+
+
+def main(argv=None) -> int:
+    args = _parse_args(argv)
+    if args.offscreen:
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    if sys.stdout is None:
+        sys.stdout = io.StringIO()
+    if sys.stderr is None:
+        sys.stderr = io.StringIO()
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:                        # noqa: BLE001
+            pass
+
+    cfg = load_config(args.config or None, profile=args.profile or None)
+    if args.server:
+        cfg.server_base_url = args.server.rstrip("/")
+    if args.fake:
+        cfg.fake = True
+        use_local_mock(cfg)
+    elif args.mock:
+        use_local_mock(cfg)
+    if args.no_mock_server:
+        cfg.mock_autostart = False
+
+    if args.check:
+        return _doctor(cfg)
+
+    mock = None
+    if cfg.mock_autostart:
+        from ..mock_auth_server import MockAuthServer
+        mock = MockAuthServer(
+            cfg.mock_users_file, cfg.mock_upload_dir,
+            cfg.mock_host, cfg.mock_port,
+            product_models=cfg.server_product_models or None)
+        try:
+            mock.start()
+        except OSError as exc:
+            print(f"本机占位服务启动失败（端口 {cfg.mock_port}）：{exc}\n"
+                  "可加 --no-mock-server 后手动启动服务。", file=sys.stderr)
+            mock = None
+
+    uploader = None
+    try:
+        from PyQt5.QtCore import Qt
+        from PyQt5.QtGui import QFont
+        from PyQt5.QtWidgets import QApplication
+
+        QApplication.setAttribute(Qt.AA_EnableHighDpiScaling, True)
+        QApplication.setAttribute(Qt.AA_UseHighDpiPixmaps, True)
+        app = QApplication(sys.argv)
+        app.setApplicationName("nexform-bench")
+        app.setStyle("Fusion")
+        app.setFont(QFont("Noto Sans CJK SC", 10))
+
+        from ..server.client import ServerClient
+        from ..server.outbox import Outbox
+        from ..server.uploader import OutboxUploader
+        from .i18n import install_qt_zh
+        from .login_dialog import LoginDialog
+        from .main_window import MainWindow
+
+        install_qt_zh(app)
+
+        client = ServerClient(cfg.server_base_url, cfg.server_timeout_s)
+        login = LoginDialog(client, cfg)
+        if login.exec_() != LoginDialog.Accepted or login.session is None:
+            return 0
+
+        outbox = Outbox(cfg.outbox_dir)
+        uploader = OutboxUploader(client, outbox, cfg)
+        uploader.start()
+
+        window = MainWindow(cfg, login.session, client,
+                            uploader=uploader, outbox=outbox,
+                            fake=cfg.fake)
+        window.show()
+        return app.exec_()
+    finally:
+        if uploader is not None:
+            uploader.request_stop()
+            uploader.wait(3000)
+        if mock is not None:
+            mock.stop()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,14 +1,15 @@
 [English](setup.md) | 简体中文
 
-本文说明如何在开发环境安装并验证 NexForm Bench 脚手架。
+本文说明如何安装、验证并运行 NexForm Bench。
 
 # 安装与验证
 
 ## 前置条件
 
-- Python 3.12（与 CI 一致）；包本身支持 Python 3.10 及以上。
+- Python 3.10 及以上（CI 用 3.12）。
 - Git。
-- 只有运行 PyQt5 上位机时才需要桌面会话；脚手架测试是无头的。
+- 运行 PyQt5 上位机需要桌面会话；测试项与自动化测试是无头的。
+- 跑真实硬件时，还需要三套 SDK：`litearm-python`、`litegrip-python`、LinkerHand SDK。
 
 ## 1. 安装依赖
 
@@ -22,18 +23,63 @@ pip install -e ".[test]"
 
 ```bash
 pytest
-ruff check .
+PYTHONPATH=src python -m nexform_bench --check
 ```
 
-预期结果：冒烟测试通过，`ruff` 无报错。
+`--check` 会报告：
 
-## 3. 运行上位机
+- 发现的测试项数量与清单错误；
+- SDK 实际导入路径（必须落在 `config/hardware.yaml` 的 `sdk_paths` 里）；
+- 日志目录与上传队列是否可写。
 
-PyQt5 上位机与测试项运行器尚未实现。重写落地后，本节会补上真实入口。
+预期：测试全绿，`--check` 退出码 0。
+
+## 3. 配置
+
+- `config/bench.yaml`：标题、台架号、型号、服务端、上传重试、占位服务、本工位禁用项（`disabled_items`，glob）。
+- `config/hardware.yaml`：SDK 路径、串口、CAN、夹爪标定、位姿、动作幅度。
+- `config/criteria.yaml`：现场判据覆盖。
+
+本机有两份同名 `litegrip` 时，务必用 `sdk_paths` 钉住规范仓；`--check` 会抓出错误的副本。
+
+## 4. 运行
+
+```bash
+nexform-bench                  # 正常启动
+nexform-bench --mock           # 本机占位认证 + 真实硬件
+nexform-bench --fake           # 不碰硬件 + 本机占位认证
+```
+
+`--fake` 的占位账号：`tester / litearm123`，或管理员 `admin / admin123`。
+
+没有安装时：
+
+```bash
+PYTHONPATH=src python -m nexform_bench --fake
+```
+
+## 5. 真机联调顺序
+
+1. `arm.pretest`：只读，确认固件、授权、关节参数。
+2. `arm.home`：回零。
+3. `arm.direction`、`arm.zero_g`：小幅动作与漂移。
+4. `arm.estop`：手放物理急停，先在 J1 上做。
+5. `arm.repeat`：先填 `test_a` / `test_b` 位姿。
+6. `arm.finalizer`：回零并保持使能。
+
+每次只勾一个测试项。
 
 ## 排障
 
-**PyQt5 安装失败**
+### PyQt5 安装失败
 
-使用 Python 3.12 和干净的虚拟环境。PyQt5 5.15.11 为受支持的 CPython 版本提供
-wheel；源码编译需要 Qt 开发头文件，而本脚手架不需要源码编译。
+使用 Python 3.12 与干净虚拟环境；PyQt5 5.15.11 对受支持的 CPython 版本有 wheel。
+
+### 导入到了旧的 litegrip
+
+`--check` 会显示实际路径。把规范仓加进 `config/hardware.yaml` 的 `sdk_paths`，
+或在联调时设置 `NEXFORM_BENCH_SDK_PATHS`。
+
+### 启动报"无法连接服务器"
+
+确认 `config/bench.yaml` 的 `server.base_url`，或先用 `--mock` / `--fake` 走本机占位服务。

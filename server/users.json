@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "note": "占位账号表：仅用于本地 mock 服务，不可作为真实凭据。",
+  "users": [
+    {
+      "username": "admin",
+      "display_name": "管理员",
+      "role": "ADMIN",
+      "algo": "pbkdf2_sha256",
+      "iterations": 200000,
+      "salt": "05f44f3a46274a16278ccd43feea3d9f",
+      "hash": "d72bbe522f5f90472dc3b039046f31a371cfa544aed36bb018127bbe0546f66d"
+    },
+    {
+      "username": "tester",
+      "display_name": "产线演示账号",
+      "role": "TESTER",
+      "algo": "pbkdf2_sha256",
+      "iterations": 200000,
+      "salt": "8fb3eb230f0b98fae347f1d77be853bc",
+      "hash": "8647be1be07d8a5b2beddc1f52aca145413d99547c9d2a288916d34942f7ff70"
+    }
+  ]
+}
