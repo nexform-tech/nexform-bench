@@ -13,6 +13,7 @@ This repository is a clean rewrite of [`litearm-production-host`](https://github
 - **Ordering**: move items up/down; row order is execution order.
 - **Runner**: one subprocess per run; an item exception fails only that item, while timeout/stop/e-stop aborts the run and fires safety callbacks.
 - **Logs**: `date / run id` directories with `run.json`, `events.jsonl`, `console.log`, and `items/NN_<item>.log`.
+- **Fault monitor**: during a stress run the item side samples arm state and streams it to the **Fault** tab (axis, reason, action); the tab opens automatically on a new fault and keeps the last snapshot after the run ends.
 - **Run history**: filter the local ledger by date, item, script fragment and result; jump to the run directory.
 - **Upload**: local-first, retry with backoff, idempotent.
 - **Deployment check**: `--check` validates item manifests, SDK origins and writable directories.

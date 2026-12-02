@@ -88,6 +88,17 @@ class ItemContext:
                        "script": self._spec.path,
                        "frac": round(frac, 4), "text": str(text)})
 
+    def emit_event(self, kind: str, **fields) -> None:
+        """发一条结构化事件（例如硬件状态快照）。
+
+        事件同时进入上位机协议流、`events.jsonl` 与单项日志；字段由调用方约定。
+        测试项仍然**不准** import PyQt5 —— 这里只产生数据，渲染在上位机。
+        """
+        payload = {"t": str(kind), "item": self.item_id,
+                   "script": self._spec.path}
+        payload.update(fields)
+        self._ex.emit(payload)
+
     # ── 人工交互 ────────────────────────────────────────────────────────────
     def ask(self, question: str, *, choices: Sequence[str] = (),
             default: Any = None, timeout_s: float = 0.0) -> Any:

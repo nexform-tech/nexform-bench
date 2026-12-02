@@ -22,10 +22,11 @@ from PyQt5.QtWidgets import (
 )
 
 from ..ledger import store
-from ..maintenance import ACTIONS, run_action
+from ..maintenance import ACTIONS, read_snapshot, run_action
 
 from ..server.gate import SessionGate
 from ..server.payloads import build_metadata, default_test_item
+from .fault_page import FaultPage
 from .run_client import RunClient, list_items
 
 STATUS_TEXT = {
@@ -62,6 +63,7 @@ class MaintenanceWorker(QThread):
     """一次性维护动作：清除错误 / 复位。连一次 STM32，不经过测试项运行器。"""
 
     sig_done = pyqtSignal(bool, str)
+    sig_state = pyqtSignal(dict)
 
     def __init__(self, action: str, parent=None):
         super().__init__(parent)
@@ -75,9 +77,29 @@ class MaintenanceWorker(QThread):
                 f"{info['label']}完成：串口 {info['port']}，"
                 f"mode={info['mode']}（{info['mode_name']}），"
                 f"enabled={info['enabled']}")
+            if info.get("fault"):
+                self.sig_state.emit(dict(info["fault"]))
         except Exception as exc:                 # noqa: BLE001
             self.sig_done.emit(
                 False, f"维护动作失败：{exc.__class__.__name__}: {exc}")
+
+
+class SnapshotWorker(QThread):
+    """空闲时的只读状态读取：连一次 STM32、读状态、断开。"""
+
+    sig_done = pyqtSignal(bool, str, dict)
+
+    def run(self) -> None:
+        try:
+            payload = read_snapshot()
+            self.sig_done.emit(
+                True,
+                f"读取完成：串口 {payload.get('port')}，"
+                f"mode={payload.get('mode')}（{payload.get('mode_name')}）",
+                payload)
+        except Exception as exc:                 # noqa: BLE001
+            self.sig_done.emit(
+                False, f"读取失败：{exc.__class__.__name__}: {exc}", {})
 
 
 class MainWindow(QMainWindow):
@@ -113,6 +135,9 @@ class MainWindow(QMainWindow):
         self._closing = False
         self._maintenance_running = False
         self._maint_worker = None
+        self._snapshot_worker = None
+        self._fault_axes: tuple = ()
+        self._fault_notified = False
 
         self.setWindowTitle(cfg.title)
         screen = QApplication.primaryScreen()
@@ -253,9 +278,13 @@ class MainWindow(QMainWindow):
         self.raw_view = QPlainTextEdit()
         self.raw_view.setReadOnly(True)
         self.raw_view.setMaximumBlockCount(5000)
+        self.fault_page = FaultPage()
+        self.fault_page.sig_maintenance.connect(self._on_maintenance)
+        self.fault_page.sig_snapshot.connect(self._on_snapshot)
         tabs = QTabWidget()
         tabs.addTab(self.log_view, "运行日志")
         tabs.addTab(self.raw_view, "原始输出")
+        tabs.addTab(self.fault_page, "故障")
         self.tabs = tabs
 
         split = QSplitter(Qt.Vertical)
@@ -263,6 +292,7 @@ class MainWindow(QMainWindow):
         split.addWidget(tabs)
         split.setStretchFactor(0, 3)
         split.setStretchFactor(1, 2)
+        self.split = split
         outer.addWidget(split, 1)
 
         # 底部上传队列
@@ -468,7 +498,7 @@ class MainWindow(QMainWindow):
 
     # ── 开始 / 停止 ─────────────────────────────────────────────────────────
     def _on_start(self) -> None:
-        if self._busy or self._closing:
+        if self._busy or self._maintenance_running or self._closing:
             return
         ids = [i for i in self.order if i in self.checked]
         if not ids:
@@ -552,6 +582,10 @@ class MainWindow(QMainWindow):
         self.log_view.clear()
         self.raw_view.clear()
         self.tabs.setTabText(0, "运行日志")
+        self._set_fault_tab_text("故障")
+        self._fault_axes = ()
+        self._fault_notified = False
+        self.fault_page.start_run()
         self._append_log("info", "框架",
                          f"开始运行 {run_id}：{len(ids)} 项；日志 {run_dir}")
 
@@ -576,6 +610,7 @@ class MainWindow(QMainWindow):
         if self._run_done:
             return
         self._run_done = True
+        self.fault_page.set_run_active(False)
         if self.console is not None:
             self._console_write(f"# 运行器退出：code={code} status={status}\n")
         if not self._run_end_seen:
@@ -611,13 +646,21 @@ class MainWindow(QMainWindow):
         self._apply_button_state()
 
     def _apply_button_state(self) -> None:
-        """测试运行中 / 维护动作中 / fake 模式：维护按钮变灰。"""
-        idle = (not self._busy and not self._maintenance_running
-                and not self._closing and not bool(getattr(self.cfg, "fake", False)))
+        """测试运行中 / 维护动作中 / fake 模式：维护按钮变灰。
+
+        fake 模式只是**不接触硬件**：执行框架本身必须可用，否则 `--fake`
+        演示/离线验证连测试都开不了。所以「开始/刷新/排序」与「维护」分开判。
+        """
+        ui_idle = (not self._busy and not self._maintenance_running
+                   and not self._closing)
+        hw_idle = ui_idle and not bool(getattr(self.cfg, "fake", False))
         for widget in (self.btn_start, self.btn_refresh, self.btn_all,
-                       self.btn_none, self.btn_up, self.btn_down,
-                       self.btn_clear_faults, self.btn_reset_faults):
-            widget.setEnabled(idle)
+                       self.btn_none, self.btn_up, self.btn_down):
+            widget.setEnabled(ui_idle)
+        for widget in (self.btn_clear_faults, self.btn_reset_faults):
+            widget.setEnabled(hw_idle)
+        self.fault_page.set_controls(can_maintain=hw_idle,
+                                     can_snapshot=hw_idle)
         self.btn_stop.setEnabled(self._busy)
         self.table.setEnabled(not self._busy)
         if bool(getattr(self.cfg, "fake", False)):
@@ -640,6 +683,7 @@ class MainWindow(QMainWindow):
         self._append_log("info", "维护", f"{label}：连接 STM32 …")
         worker = MaintenanceWorker(action, self)
         worker.sig_done.connect(self._on_maintenance_done)
+        worker.sig_state.connect(self._handle_arm_state)
         worker.finished.connect(worker.deleteLater)
         self._maint_worker = worker
         worker.start()
@@ -648,6 +692,31 @@ class MainWindow(QMainWindow):
         self._append_log("ok" if ok else "error", "维护", str(text))
         self._maintenance_running = False
         self._maint_worker = None
+        self._apply_button_state()
+
+    def _on_snapshot(self) -> None:
+        """空闲时只读状态：连一次 STM32，读状态，断开。"""
+        if not (not self._busy and not self._maintenance_running
+                and not self._closing
+                and not bool(getattr(self.cfg, "fake", False))):
+            return
+        self._maintenance_running = True
+        self.fault_page.set_snapshot_running(True)
+        self._apply_button_state()
+        self._append_log("info", "故障", "读取机械臂状态（只读，不使能）…")
+        worker = SnapshotWorker(self)
+        worker.sig_done.connect(self._on_snapshot_done)
+        worker.finished.connect(worker.deleteLater)
+        self._snapshot_worker = worker
+        worker.start()
+
+    def _on_snapshot_done(self, ok: bool, text: str, payload: dict) -> None:
+        self._maintenance_running = False
+        self._snapshot_worker = None
+        self.fault_page.set_snapshot_running(False)
+        if payload:
+            self._handle_arm_state(payload)
+        self._append_log("ok" if ok else "error", "故障", str(text))
         self._apply_button_state()
 
     # ── 事件 ────────────────────────────────────────────────────────────────
@@ -672,6 +741,8 @@ class MainWindow(QMainWindow):
             if text:
                 self._append_log("info", item_id,
                                  f"{text}（{float(event.get('frac') or 0) * 100:.0f}%）")
+        elif kind == "arm_state":
+            self._handle_arm_state(event)
         elif kind == "ask":
             self._handle_ask(event)
         elif kind == "item_end":
@@ -693,6 +764,38 @@ class MainWindow(QMainWindow):
             self._append_log("error", "运行器", str(event.get("message") or "致命错误"))
             if str(event.get("traceback") or ""):
                 self._append_log("error", "运行器", str(event["traceback"]))
+
+    def _set_fault_tab_text(self, text: str) -> None:
+        index = self.tabs.indexOf(self.fault_page)
+        if index >= 0:
+            self.tabs.setTabText(index, str(text))
+
+    def _focus_fault_page(self) -> None:
+        """故障出现时翻到故障页，并把底部面板拉高到 7 轴一屏可见。"""
+        self.tabs.setCurrentWidget(self.fault_page)
+        total = self.split.height()
+        if total > 0:
+            bottom = max(460, total // 2)
+            self.split.setSizes([max(160, total - bottom), bottom])
+
+    def _handle_arm_state(self, event: dict) -> None:
+        """运行中的状态/故障快照：更新故障页，故障出现时自动翻到该页。"""
+        self.fault_page.update_event(event)
+        if not bool(event.get("online", True)):
+            return
+        axes = tuple(int(x) for x in (event.get("fault_axes") or []))
+        global_fault = (int(event.get("mode") or 0) == 6
+                        or bool(int(event.get("flags") or 0) & 1))
+        faulted = bool(axes) or global_fault
+        self._fault_axes = axes
+        if faulted and not self._fault_notified:
+            self._fault_notified = True
+            self._set_fault_tab_text("故障 ●")
+            self._focus_fault_page()
+            self._append_log("warn", "故障", self.fault_page.head.text())
+        elif not faulted and self._fault_notified:
+            self._fault_notified = False
+            self._set_fault_tab_text("故障")
 
     def _handle_ask(self, event: dict) -> None:
         question = str(event.get("question") or "请确认")
@@ -872,6 +975,8 @@ class MainWindow(QMainWindow):
             self.uploader.wait(3000)
         if self._maint_worker is not None and self._maint_worker.isRunning():
             self._maint_worker.wait(3000)
+        if self._snapshot_worker is not None and self._snapshot_worker.isRunning():
+            self._snapshot_worker.wait(3000)
         if self.console is not None:
             try:
                 self.console.close()

@@ -58,6 +58,7 @@ def run(ctx):
 | --- | --- |
 | `ctx.info / ok / warn / error(text)` | 写运行日志（带等级） |
 | `ctx.progress(frac, text)` | 进度与提示 |
+| `ctx.emit_event(kind, **fields)` | 发给界面的结构化事件（如硬件状态快照） |
 | `ctx.confirm(question, default=False)` | 是/否，界面弹窗 |
 | `ctx.choose(question, choices, default=None)` | 单选 |
 | `ctx.verdict(question)` | 通过/不通过 |

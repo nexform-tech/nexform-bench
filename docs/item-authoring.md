@@ -58,6 +58,7 @@ Return values:
 | --- | --- |
 | `ctx.info / ok / warn / error(text)` | Write a run log line with a level |
 | `ctx.progress(frac, text)` | Progress and message |
+| `ctx.emit_event(kind, **fields)` | Structured event for the host (e.g. hardware state snapshots) |
 | `ctx.confirm(question, default=False)` | Yes/no dialog in the host |
 | `ctx.choose(question, choices, default=None)` | Single choice |
 | `ctx.verdict(question)` | Pass/fail |

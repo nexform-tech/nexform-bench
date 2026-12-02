@@ -107,3 +107,8 @@ def test_maintenance_buttons_gray_out_in_fake_mode(qt_app):
     window = MainWindow(cfg, _session(), None)
     assert not window.btn_clear_faults.isEnabled()
     assert not window.btn_reset_faults.isEnabled()
+    assert not window.fault_page.btn_snapshot.isEnabled()
+    # fake 只是不碰硬件；执行框架本身必须可用（--fake 演示/离线验证）。
+    assert window.btn_start.isEnabled()
+    assert window.btn_refresh.isEnabled()
+    window.deleteLater()

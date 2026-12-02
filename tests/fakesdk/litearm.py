@@ -40,6 +40,9 @@ class RobotState:
         self.flags = 0
         self.seq = 0
         self.joint_fault = 0
+        self.flag_names = []
+        self.fault_reason = []
+        self.drop_hold_reason = 0
         self.joints = [_Joint() for _ in range(7)]
         for index, value in enumerate(q):
             self.joints[index].q = float(value)
@@ -77,6 +80,10 @@ class RobotState:
 
     @property
     def drop_hold_inferred(self):
+        return False
+
+    @property
+    def fault_detail_available(self):
         return False
 
     @property

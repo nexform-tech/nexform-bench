@@ -20,6 +20,8 @@ from __future__ import annotations
 import importlib
 import os
 import sys
+import threading
+import time
 import types
 from contextlib import contextmanager
 from pathlib import Path
@@ -131,6 +133,154 @@ def pose(name: str, ctx, *, source: str = "arm") -> List[float]:
 # ═════════════════════════════════════════════════════════════════════════════
 #  机械臂 —— litearm-python
 # ═════════════════════════════════════════════════════════════════════════════
+#: 状态采样周期 / 心跳周期（秒）。采样读 SDK 读线程缓存的状态帧，不额外要帧。
+STATE_SAMPLE_S = 0.5
+STATE_HEARTBEAT_S = 2.0
+
+
+def _status_fields(state, port: str) -> dict:
+    """`RobotState` -> 上位机故障页要的扁平字段（事件协议的一部分）。"""
+    joint_fault = int(getattr(state, "joint_fault", 0) or 0)
+    return {
+        "online": True,
+        "port": str(port or ""),
+        "n": int(getattr(state, "n", 0) or 0),
+        "mode": int(getattr(state, "mode", 0) or 0),
+        "mode_name": str(getattr(state, "mode_name", "") or ""),
+        "enabled": bool(getattr(state, "enabled", False)),
+        "flags": int(getattr(state, "flags", 0) or 0),
+        "flag_names": [str(x) for x in (getattr(state, "flag_names", None) or [])],
+        "joint_fault": joint_fault,
+        "fault_axes": [i for i in range(16) if joint_fault & (1 << i)],
+        "fault_reason": [int(x) for x in (getattr(state, "fault_reason", None) or [])],
+        "drop_hold_reason": int(getattr(state, "drop_hold_reason", 0) or 0),
+        "fault_detail_available": bool(
+            getattr(state, "fault_detail_available", False)),
+        "has_fault_detail": False,
+    }
+
+
+def _fault_detail_fields(arm) -> dict:
+    """`Arm.get_fault_detail()`（固件 1.12.3 的 0x51）-> 扁平字段。"""
+    getter = getattr(arm, "get_fault_detail", None)
+    if not callable(getter):
+        return {}
+    try:
+        detail = getter(timeout=0.6)
+    except TypeError:
+        detail = getter()
+    return {
+        "fault_tick": int(getattr(detail, "fault_tick", 0) or 0),
+        "fault_cause": int(getattr(detail, "fault_cause", 0) or 0),
+        "fault_reason": [int(x) for x in
+                         (getattr(detail, "fault_reason", None) or [])],
+        "drop_hold_reason": int(getattr(detail, "drop_hold_reason", 0) or 0),
+    }
+
+
+class _ArmStateSampler(threading.Thread):
+    """把机械臂状态（重点是故障位与原因）推给上位机。
+
+    运行期间上位机不能自己开串口（子进程持有设备），所以由测试项这一侧采样：
+    0.5 s 读一次 SDK 缓存的状态帧，状态变化或每 2 s 发一条 `arm_state` 事件。
+    只有出现断轴且固件支持 `0x51` 时才主动查一次故障详情（按断轴位图去重）。
+    """
+
+    def __init__(self, arm, emit, port: str):
+        super().__init__(name="bench-arm-state", daemon=True)
+        self._arm = arm
+        self._emit = emit
+        self._port = str(port or "")
+        self._stop = threading.Event()
+        self._lock = threading.Lock()
+        self._last_fp = None
+        self._last_emit = 0.0
+        #: 故障详情按**断轴位图**缓存：1.12.3 的状态帧不带原因，只有 0x51 带；
+        #: 位图没变就必须复用上次查到的详情，否则心跳帧会把原因抹成空。
+        self._detail_axes = None
+        self._detail: dict = {}
+        self._detail_retry_at = 0.0
+
+    def stop(self) -> None:
+        self._stop.set()
+
+    def run(self) -> None:
+        while not self._stop.wait(STATE_SAMPLE_S):
+            self.sample()
+
+    def sample(self, *, force: bool = False) -> None:
+        """采一帧并（在变化或心跳到点时）发出。任何异常都不外溢。"""
+        with self._lock:
+            fields = self._read()
+            if fields is None:
+                return
+            now = time.monotonic()
+            fp = self._fingerprint(fields)
+            if fields["joint_fault"] and fields["fault_detail_available"]:
+                # 只在位图变化时查一次 0x51；查到的详情按位图缓存，并在**每一帧**
+                # 重新合并 —— 1.12.3 的被动状态帧 reasons 恒为空。
+                if (self._detail_axes != fields["joint_fault"]
+                        and now >= self._detail_retry_at):
+                    try:
+                        detail = _fault_detail_fields(self._arm)
+                    except Exception:            # noqa: BLE001 —— 采样绝不打断测试
+                        detail = {}
+                    if detail:
+                        self._detail_axes = fields["joint_fault"]
+                        self._detail = detail
+                    else:
+                        self._detail_retry_at = now + 2.0   # 稍后重试，不刷链路
+                if (self._detail_axes == fields["joint_fault"]
+                        and self._detail):
+                    detail = self._detail
+                    fields["has_fault_detail"] = True
+                    fields["detail"] = dict(detail)
+                    reasons = detail.get("fault_reason") or []
+                    if reasons:
+                        fields["fault_reason"] = list(reasons)
+                    drop = int(detail.get("drop_hold_reason") or 0)
+                    if drop:
+                        fields["drop_hold_reason"] = drop
+                    fp = self._fingerprint(fields)
+            else:
+                self._detail_axes = None
+                self._detail = {}
+                self._detail_retry_at = 0.0
+            if (not force and fp == self._last_fp
+                    and now - self._last_emit < STATE_HEARTBEAT_S):
+                return
+            self._last_fp = fp
+            self._last_emit = now
+            try:
+                self._emit(dict(fields))
+            except Exception:                    # noqa: BLE001
+                pass
+
+    def _read(self):
+        try:
+            msg = self._arm.get_state(refresh=False, timeout=0.3)
+        except TypeError:
+            try:
+                msg = self._arm.get_state()
+            except Exception:                    # noqa: BLE001
+                return None
+        except Exception:                        # noqa: BLE001
+            return None
+        state = getattr(msg, "value", msg)
+        if state is None:
+            return None
+        try:
+            return _status_fields(state, self._port)
+        except Exception:                        # noqa: BLE001
+            return None
+
+    @staticmethod
+    def _fingerprint(fields: dict) -> tuple:
+        return (fields["mode"], fields["enabled"], fields["flags"],
+                fields["joint_fault"], tuple(fields["fault_reason"]),
+                fields["drop_hold_reason"])
+
+
 @contextmanager
 def arm_session(ctx, *, enable: bool = True):
     cfg = section("arm")
@@ -155,17 +305,37 @@ def arm_session(ctx, *, enable: bool = True):
         except Exception as exc:                 # noqa: BLE001
             ctx.error(f"急停下发失败：{exc.__class__.__name__}: {exc}")
 
+    # 运行期间上位机不能自己开串口，故障状态由这里推过去。
+    emit_event = getattr(ctx, "emit_event", None)
+    sampler = None
+    if callable(emit_event):
+        def _emit_state(fields: dict) -> None:
+            emit_event("arm_state", **fields)
+
+        sampler = _ArmStateSampler(arm, _emit_state, resolved)
+        sampler.start()
+        sampler.sample(force=True)               # 会话一开就给界面一帧
+
     ctx.on_safety_stop(on_stop)
     try:
         if enable:
             arm.enable()
         yield arm
     finally:
+        if sampler is not None:
+            sampler.stop()
+            sampler.join(timeout=1.0)
+            sampler.sample(force=True)           # 关会话前抓最后一帧（含故障详情）
         ctx.clear_safety_stop()
         try:
             arm.close()
         except Exception:                        # noqa: BLE001
             pass
+        if callable(emit_event):
+            try:
+                emit_event("arm_state", online=False, port=resolved)
+            except Exception:                    # noqa: BLE001
+                pass
 
 
 def move_near(ctx, arm, target, *, speed: float = 0.2,

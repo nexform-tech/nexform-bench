@@ -37,7 +37,7 @@ def _hardware() -> dict:
         return {}
 
 
-def _ensure_sdk_paths() -> None:
+def ensure_sdk_paths() -> None:
     env = os.environ.get("NEXFORM_BENCH_SDK_PATHS", "")
     entries = [p for p in env.split(os.pathsep) if p.strip()]
     entries += list(_hardware().get("sdk_paths") or [])
@@ -55,19 +55,18 @@ def configured_port() -> str:
     return text if text and Path(text).exists() else ""
 
 
-def run_action(action: str, port: str = "") -> dict:
-    """执行一次维护动作并返回状态。异常原样抛出，由调用方展示。"""
-    name = str(action or "").strip()
-    if name not in ACTIONS:
-        raise ValueError(f"不支持的维护动作：{action!r}（可用 {list(ACTIONS)}）")
-    _ensure_sdk_paths()
+def _import_arm_sdk():
+    ensure_sdk_paths()
     try:
         import litearm
     except ImportError as exc:
         raise RuntimeError(
             "未安装 litearm-python；装进运行环境或在 "
             "config/hardware.yaml 的 sdk_paths 指向源码") from exc
+    return litearm
 
+
+def _resolve_port(litearm, port: str = "") -> str:
     resolved = (str(port or "").strip()
                 or configured_port()
                 or (litearm.find_cdc_port() or ""))
@@ -75,11 +74,80 @@ def run_action(action: str, port: str = "") -> dict:
         raise RuntimeError(
             "未找到 STM32 CDC（1d50:606f）：检查 USB 线/供电，"
             "或在 config/hardware.yaml 的 arm.port 指定串口")
+    return resolved
 
+
+def _fault_detail_payload(arm) -> dict:
+    getter = getattr(arm, "get_fault_detail", None)
+    if not callable(getter):
+        return {}
+    try:
+        detail = getter(timeout=0.6)
+    except TypeError:
+        detail = getter()
+    return {
+        "fault_tick": int(getattr(detail, "fault_tick", 0) or 0),
+        "fault_cause": int(getattr(detail, "fault_cause", 0) or 0),
+        "fault_reason": [int(x) for x in
+                         (getattr(detail, "fault_reason", None) or [])],
+        "drop_hold_reason": int(getattr(detail, "drop_hold_reason", 0) or 0),
+    }
+
+
+def _state_payload(arm, state, port: str) -> dict:
+    """`RobotState` -> 故障页事件（字段与子进程的 `arm_state` 一致）。"""
+    if state is None:
+        return {}
+    joint_fault = int(getattr(state, "joint_fault", 0) or 0)
+    fields = {
+        "t": "arm_state",
+        "online": True,
+        "port": str(port or ""),
+        "n": int(getattr(state, "n", 0) or 0),
+        "mode": int(getattr(state, "mode", 0) or 0),
+        "mode_name": str(getattr(state, "mode_name", "") or ""),
+        "enabled": bool(getattr(state, "enabled", False)),
+        "flags": int(getattr(state, "flags", 0) or 0),
+        "flag_names": [str(x) for x in
+                       (getattr(state, "flag_names", None) or [])],
+        "joint_fault": joint_fault,
+        "fault_axes": [i for i in range(16) if joint_fault & (1 << i)],
+        "fault_reason": [int(x) for x in
+                         (getattr(state, "fault_reason", None) or [])],
+        "drop_hold_reason": int(getattr(state, "drop_hold_reason", 0) or 0),
+        "fault_detail_available": bool(
+            getattr(state, "fault_detail_available", False)),
+        "has_fault_detail": False,
+    }
+    if joint_fault and fields["fault_detail_available"]:
+        try:
+            detail = _fault_detail_payload(arm)
+        except Exception:                        # noqa: BLE001 —— 原因可降级
+            detail = {}
+        if detail:
+            fields["has_fault_detail"] = True
+            fields["detail"] = detail
+            if detail.get("fault_reason"):
+                fields["fault_reason"] = detail["fault_reason"]
+            if detail.get("drop_hold_reason"):
+                fields["drop_hold_reason"] = detail["drop_hold_reason"]
+    return fields
+
+
+def run_action(action: str, port: str = "") -> dict:
+    """执行一次维护动作并返回状态。异常原样抛出，由调用方展示。"""
+    name = str(action or "").strip()
+    if name not in ACTIONS:
+        raise ValueError(f"不支持的维护动作：{action!r}（可用 {list(ACTIONS)}）")
+    litearm = _import_arm_sdk()
+    resolved = _resolve_port(litearm, port)
+
+    fault: dict = {}
     arm = litearm.Arm(port=resolved).connect()
     try:
         getattr(arm, name)()
         state = arm.get_status_now(timeout=1.5).value
+        fault = _state_payload(arm, state, resolved)
     finally:
         try:
             arm.close()
@@ -93,8 +161,31 @@ def run_action(action: str, port: str = "") -> dict:
         "mode_name": str(state.mode_name) if state is not None else "",
         "enabled": bool(state.enabled) if state is not None else False,
         "faulted": bool(state.faulted) if state is not None else None,
+        "fault": fault,
         "sdk": str(getattr(litearm, "__file__", "")),
     }
+
+
+def read_snapshot(port: str = "") -> dict:
+    """空闲时只读地连一次机械臂，返回故障页事件（不使能、不动作）。
+
+    运行期间不能用：设备被子进程持有（STM32 CDC 在 Linux 上不独占）。
+    """
+    litearm = _import_arm_sdk()
+    resolved = _resolve_port(litearm, port)
+    arm = litearm.Arm(port=resolved).connect()
+    try:
+        state = arm.get_status_now(timeout=1.5).value
+        payload = _state_payload(arm, state, resolved)
+    finally:
+        try:
+            arm.close()
+        except Exception:                        # noqa: BLE001
+            pass
+    if not payload:
+        raise RuntimeError("连接成功但没有读到状态帧")
+    payload["sdk"] = str(getattr(litearm, "__file__", ""))
+    return payload
 
 
 def main(argv=None) -> int:
