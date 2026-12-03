@@ -35,17 +35,26 @@ failed check, and `2` on an exception.
 
 ## Configuration
 
-Copy `config/production.yaml.example` to `config/production.yaml` and fill in
-the contact fields. The real file is gitignored; placeholders (`REPLACE_ME`)
-are rejected at load time. Only `activate` needs the contact block; flashing
-and identification can run with just the tool paths.
+The `nexform-bench-production` CLI reads `config/production.yaml`: copy
+`config/production.yaml.example` to `config/production.yaml` and fill in the
+contact fields. The real file is gitignored; placeholders (`REPLACE_ME`) are
+rejected at load time. Only the CLI `activate` needs the contact block;
+flashing and identification can run with just the tool paths.
+
+The `service.activate` test item is configuration-free: the activation URL and
+contact are embedded at the top of `items/service/010_activate.py` (edit those
+constants when the line changes). It never reads `production.yaml`, so the
+standalone binary works even though its data root is a temporary unpack
+directory. The `license` and `url` criteria still override the credential
+source and the service address.
 
 ## activate
 
 Writes the license record with `CMD_ACTIVATE 0x3F`.
 
-- Credential source: cloud (default, uses `activation.url` and submits the
-  configured contact), or a local file with `--license lic.json`.
+- Credential source: cloud (default; the test item submits its embedded
+  contact, the CLI uses `activation.url` and the configured contact), or a
+  local file with `--license lic.json`.
 - Reads `0x2F` first; an already activated device is left alone unless
   `--force`.
 - Refuses to write while the arm is enabled. `--disable` disables it first;
