@@ -52,6 +52,12 @@ REQUIRED_METADATA = (
     "rawUncompressedBytes",
 )
 
+#: 与服务端 `testRunMetadataSchema` 同一条判据：`clientLogId` 必须是 UUID。
+#: 不校验的话，客户端用本地 run_id 冒充 clientLogId 的缺陷在本机（--mock /
+#: --fake）永远测不出来。
+UUID_RE = re.compile(
+    r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
+
 
 def _iso(ts: Optional[float] = None) -> str:
     when = datetime.fromtimestamp(ts, timezone.utc) if ts else datetime.now(timezone.utc)
@@ -415,6 +421,9 @@ class AuthHandler(BaseHTTPRequestHandler):
         if missing:
             return self._error(422, "VALIDATION_ERROR",
                                "缺少字段：" + ", ".join(missing))
+        if not UUID_RE.fullmatch(str(metadata.get("clientLogId") or "")):
+            return self._error(400, "INVALID_REQUEST",
+                               "clientLogId 必须是 UUID")
         if str(metadata.get("testSessionId")) != sess["testSessionId"]:
             return self._error(400, "TEST_SESSION_MISMATCH",
                                "metadata.testSessionId 与会话令牌不一致")

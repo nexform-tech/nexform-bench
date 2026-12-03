@@ -1,11 +1,20 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
+import uuid
 from types import SimpleNamespace
 
 from nexform_bench.config import load_config
 from nexform_bench.ledger import store
+
+
+def test_client_log_id_is_uuid_and_run_id_is_not():
+    cid = store.new_client_log_id()
+    assert store.is_client_log_id(cid)
+    assert cid == str(uuid.UUID(cid))
+    assert not store.is_client_log_id(store.new_run_id())
+    assert not store.is_client_log_id("c3")
+    assert not store.is_client_log_id("")
 
 
 def test_record_and_index(tmp_path):

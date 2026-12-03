@@ -126,6 +126,8 @@ class MainWindow(QMainWindow):
         self.gate: Optional[SessionGate] = None
         self.test_session = None
         self.run_id = ""
+        #: 上传用 ID（UUID），与本地 run_id 解耦；服务端契约要求 UUID。
+        self.client_log_id = ""
         self.run_dir: Optional[Path] = None
         self.console = None
         self.expected_ids: List[str] = []
@@ -692,6 +694,7 @@ class MainWindow(QMainWindow):
             self._set_busy(False)
             return
         self.run_id = run_id
+        self.client_log_id = store.new_client_log_id()
         self.run_dir = run_dir
         self.expected_ids = list(ids)
         self.outcome = None
@@ -710,6 +713,7 @@ class MainWindow(QMainWindow):
         self.console = console
         self._console_write(
             f"# NexForm Bench 运行 {run_id}\n"
+            f"# 上传 ID {self.client_log_id}\n"
             f"# 日期 {started_at}  台架 {self.cfg.host_id}  "
             f"操作员 {self.session.username}\n"
             f"# 测试项 {', '.join(ids)}\n")
@@ -986,10 +990,12 @@ class MainWindow(QMainWindow):
         if self.run_dir is None or not self.run_id:
             return
 
+        if not self.client_log_id:
+            self.client_log_id = store.new_client_log_id()
         record = store.build_record(
             run_id=self.run_id, session=self.session, cfg=self.cfg,
             outcome=outcome,
-            client_log_id=self.run_id,
+            client_log_id=self.client_log_id,
             client_session_id=str(getattr(self.test_session,
                                           "client_session_id", "") or ""),
             test_session_id=str(getattr(self.test_session,
@@ -1029,11 +1035,11 @@ class MainWindow(QMainWindow):
             metadata = build_metadata(
                 cfg=self.cfg, session=self.session,
                 test_session=self.test_session,
-                client_log_id=self.run_id, record=record,
+                client_log_id=self.client_log_id, record=record,
                 test_item=record.get("test_item") or "",
                 gz_sha256=sha, gz_bytes=gz_bytes, raw_bytes=raw_bytes)
             self.outbox.enqueue(
-                client_log_id=self.run_id,
+                client_log_id=self.client_log_id,
                 test_session_token=self.test_session.test_session_token,
                 metadata=metadata, gz_bytes=gz,
                 tester=self.session.username,

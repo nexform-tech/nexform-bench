@@ -49,6 +49,53 @@ class Outbox:
         except OSError:
             pass
 
+    # ── 迁移 ────────────────────────────────────────────────────────────────
+    def migrate_client_ids(self) -> int:
+        """把历史条目里非 UUID 的 clientLogId 换成新 UUID。
+
+        `clientLogId` 同时是 outbox 文件名与 `Idempotency-Key`；服务端要求
+        UUID。旧版本用本地 run_id（时间戳格式）占了这个位置，这些记录从未
+        上传成功，换 ID 不会破坏幂等。返回迁移条数。
+        """
+        from ..ledger.store import is_client_log_id, new_client_log_id
+
+        migrated = 0
+        for path in sorted(self.root.glob("*.json")):
+            try:
+                entry = json.loads(path.read_text(encoding="utf-8"))
+            except (ValueError, OSError):
+                continue
+            if not isinstance(entry, dict):
+                continue
+            old = str(entry.get("clientLogId") or "")
+            if not old or is_client_log_id(old):
+                continue
+            new = new_client_log_id()
+            old_payload = self.payload_path(old)
+            if old_payload.is_file():
+                try:
+                    os.replace(old_payload, self.payload_path(new))
+                except OSError:
+                    continue             # 载荷还在，不动条目
+            entry["clientLogId"] = new
+            metadata = entry.get("metadata")
+            if isinstance(metadata, dict):
+                metadata["clientLogId"] = new
+                record = metadata.get("resultPayload")
+                if isinstance(record, dict):
+                    record["client_log_id"] = new
+            try:
+                _atomic_write(self.entry_path(new),
+                              json.dumps(entry, ensure_ascii=False).encode("utf-8"))
+            except OSError:
+                continue
+            try:
+                path.unlink()
+            except OSError:
+                pass
+            migrated += 1
+        return migrated
+
     # ── 路径 ────────────────────────────────────────────────────────────────
     def entry_path(self, client_log_id: str) -> Path:
         return self.root / f"{client_log_id}.json"

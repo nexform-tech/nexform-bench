@@ -21,8 +21,10 @@ import hashlib
 import io
 import json
 import os
+import re
 import secrets
 import tempfile
+import uuid
 from datetime import datetime
 from pathlib import Path
 from typing import Iterable, List, Optional
@@ -44,6 +46,22 @@ def date_of(ts: str) -> str:
 def new_run_id(now: Optional[datetime] = None) -> str:
     moment = now or datetime.now()
     return f"{moment.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(2)}"
+
+
+#: 服务端契约要求 `clientLogId` 是 UUID（`z.string().uuid()`）。这个 ID 同时
+#: 用作 outbox 文件名与 `Idempotency-Key`，所以格式必须与服务端一致。
+_UUID_RE = re.compile(
+    r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+
+
+def new_client_log_id() -> str:
+    """上传记录 ID：与本地 `run_id` 解耦，必须是 UUID。"""
+    return str(uuid.uuid4())
+
+
+def is_client_log_id(value: object) -> bool:
+    """是否已是服务端接受的 UUID 形式（小写、带连字符）。"""
+    return bool(_UUID_RE.fullmatch(str(value or "").strip().lower()))
 
 
 def atomic_json(path: Path, data: dict) -> None:

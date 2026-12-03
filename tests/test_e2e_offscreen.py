@@ -7,6 +7,7 @@ from pathlib import Path
 
 from nexform_bench.app.main_window import MainWindow
 from nexform_bench.config import load_config
+from nexform_bench.ledger import store
 from nexform_bench.mock_auth_server import MockAuthServer
 from nexform_bench.server.client import ServerClient
 from nexform_bench.server.outbox import Outbox
@@ -61,6 +62,9 @@ def test_full_run_then_upload(qt_app, tmp_path):
             assert record["result"] == "pass"
             assert record["item_ids"] == ["demo.hello", "demo.finalizer"]
             assert record["scripts"][0].endswith("010_hello.py")
+            # 上传 ID 必须是 UUID（服务端契约），与本地 run_id 解耦。
+            assert record["client_log_id"] != record["run_id"]
+            assert store.is_client_log_id(record["client_log_id"])
             assert (window.run_dir / "items" /
                     "00_demo.hello.log").is_file()
 

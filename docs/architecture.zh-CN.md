@@ -39,6 +39,11 @@ NexForm Bench 是 NexForm 产品体系的出厂测试台。它让操作员登录
 6. 运行结束，上位机写 `run.json`、追加 `index.jsonl`，把 `events.jsonl` 压缩后放进上传队列。
 7. 上传线程异步发送；失败的条目留在 outbox，按退避重试。
 
+两个 ID 刻意分开：`run_id`（时间戳 + 随机 hex）只做本地日志目录名；
+`client_log_id` 是 UUID，同时作为服务端 `clientLogId`、outbox 文件名与
+`Idempotency-Key`。服务端要求 UUID，两者绝不能混用。旧版本写入的
+非 UUID outbox 条目会在启动时自动迁移。
+
 产线操作（激活、擦除激活、烧录、辨识）有 CLI 与 `service.*` 测试项两种入口：
 作为测试项运行时走同一条流程（运行记录、日志、上传）；CLI 每次只占一次设备，
 不写运行记录。
