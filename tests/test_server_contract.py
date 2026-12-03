@@ -90,3 +90,27 @@ def test_mock_rejects_non_uuid_client_log_id(tmp_path):
         assert "UUID" in str(exc.value)
     finally:
         server.stop()
+
+
+def test_mock_start_falls_back_to_an_ephemeral_port(tmp_path):
+    """固定端口被占时改用临时端口，并让调用方指向实际 URL。"""
+    from nexform_bench.app.main import _start_mock
+
+    blocker = MockAuthServer(REPO / "server" / "users.json", tmp_path / "u1",
+                             "127.0.0.1", 0)
+    blocker.start()
+    mock = None
+    try:
+        cfg = load_config()
+        cfg.mock_port = int(blocker.url.rsplit(":", 1)[1])
+        cfg.mock_users_file = REPO / "server" / "users.json"
+        cfg.mock_upload_dir = tmp_path / "u2"
+        mock = _start_mock(cfg)
+        assert mock is not None
+        assert mock.url != blocker.url
+        client = ServerClient(mock.url, timeout=3)
+        assert client.login("tester", "litearm123").username == "tester"
+    finally:
+        if mock is not None:
+            mock.stop()
+        blocker.stop()

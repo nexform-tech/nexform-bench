@@ -19,6 +19,38 @@ from pathlib import Path
 from ..config import load_config, use_local_mock
 
 
+def _start_mock(cfg):
+    """启动本机占位服务；端口被占用时改用临时端口。
+
+    返回已启动的 `MockAuthServer`（此时 `cfg.server_base_url` 要改成它的
+    **实际** URL），失败返回 None。端口占用最常见的原因是上一实例没退干净：
+    继续用固定端口会连到一个不是本进程启动的服务，或连不上。
+    """
+    from ..mock_auth_server import MockAuthServer
+
+    def build(port):
+        return MockAuthServer(
+            cfg.mock_users_file, cfg.mock_upload_dir,
+            cfg.mock_host, port,
+            product_models=cfg.server_product_models or None)
+
+    mock = build(cfg.mock_port)
+    try:
+        mock.start()
+        return mock
+    except OSError as exc:
+        print(f"本机占位服务端口 {cfg.mock_port} 不可用（{exc}）；"
+              "改用临时端口。", file=sys.stderr)
+    try:
+        mock = build(0)
+        mock.start()
+        return mock
+    except OSError as exc:                       # noqa: BLE001
+        print(f"本机占位服务启动失败：{exc}\n"
+              "可加 --no-mock-server 后手动启动服务。", file=sys.stderr)
+        return None
+
+
 def _parse_args(argv=None):
     ap = argparse.ArgumentParser(description="NexForm 出厂测试台上位机")
     ap.add_argument("--config", default="", help="配置文件，默认 config/bench.yaml")
@@ -173,17 +205,10 @@ def main(argv=None) -> int:
 
     mock = None
     if cfg.mock_autostart:
-        from ..mock_auth_server import MockAuthServer
-        mock = MockAuthServer(
-            cfg.mock_users_file, cfg.mock_upload_dir,
-            cfg.mock_host, cfg.mock_port,
-            product_models=cfg.server_product_models or None)
-        try:
-            mock.start()
-        except OSError as exc:
-            print(f"本机占位服务启动失败（端口 {cfg.mock_port}）：{exc}\n"
-                  "可加 --no-mock-server 后手动启动服务。", file=sys.stderr)
-            mock = None
+        mock = _start_mock(cfg)
+        if mock is not None:
+            # 用实际绑定端口（固定端口被占时会换临时端口）。
+            cfg.server_base_url = mock.url
 
     uploader = None
     try:
