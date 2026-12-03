@@ -30,13 +30,8 @@ def test_inside_soft_limits():
 
 def test_soft_limits_fall_back_to_firmware_constants():
     home = _module()
-    sys.path.insert(0, str(REPO / "items"))
-    try:
-        from _common import direction
-        arm = SimpleNamespace(params=SimpleNamespace(
-            get_joint_param=lambda _i: (_ for _ in ()).throw(RuntimeError)))
-        q_min, q_max = home._soft_limits(arm, 7)
-        assert q_min == [float(v) for v in direction.FW_QMIN]
-        assert q_max == [float(v) for v in direction.FW_QMAX]
-    finally:
-        sys.path.pop(0)
+    arm = SimpleNamespace(params=SimpleNamespace(
+        get_joint_param=lambda _i: (_ for _ in ()).throw(RuntimeError)))
+    q_min, q_max = home._soft_limits(arm, 7)
+    assert q_min == [float(v) for v in home.FW_QMIN]
+    assert q_max == [float(v) for v in home.FW_QMAX]

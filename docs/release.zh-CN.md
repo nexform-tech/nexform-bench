@@ -36,8 +36,7 @@ GitHub Release 会挂三组文件：
 - `nexform_bench-<version>-py3-none-any.whl` —— Python 包与控制台入口。
 - `nexform-bench-<version>-linux-amd64` + `SHA256SUMS-linux-amd64` —— onefile
   独立可执行文件。内含 Python、PyQt5、PyYAML、python-can、pyserial、numpy、
-  pyusb、pyocd、三个硬件 SDK、测试项脚本、配置、轨迹与 `10_identify`。
-  目标机不需要 Python 环境，只依赖 Linux 基础系统库。日志与 `var/` 写在
+  三个硬件 SDK、测试项脚本、配置与轨迹。目标机不需要 Python 环境，只依赖 Linux 基础系统库。日志与 `var/` 写在
   exe 旁；目录不可写时回退到 `~/.local/share/nexform-bench`。
 
 每次构建二进制前，都会从 GitHub 拉取 `litearm-python` 与 `litegrip-python`
@@ -62,7 +61,7 @@ python -m pip install --force-reinstall --no-deps dist/*.whl
 python -c "import nexform_bench; print(nexform_bench.__version__)"
 
 # 独立二进制（用干净 venv：不要有已废弃的 pathlib backport）
-pip install -e ".[test,imu,production]" pyinstaller pyocd
+pip install -e ".[test,imu]" pyinstaller
 python packaging/build.py --version 0.1.0
 ```
 

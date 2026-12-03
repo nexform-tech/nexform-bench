@@ -50,12 +50,13 @@ def test_order_sorted(tmp_path):
     assert [s.id for s in result.ordered()] == ["demo.a", "demo.b"]
 
 
-def test_demo_items_load():
-    demo_items = Path(__file__).resolve().parents[1] / "items"
-    result = discover([demo_items])
+def test_fixture_items_load():
+    fixture_items = (Path(__file__).resolve().parents[1]
+                     / "tests" / "fixtures" / "items")
+    result = discover([fixture_items])
     assert not result.errors
-    assert {"demo.hello", "demo.operator_check",
-            "demo.simulated_motion", "demo.finalizer"} <= set(result.specs)
+    assert {"demo.hello", "demo.simulated_motion",
+            "demo.finalizer"} <= set(result.specs)
 
 
 def test_every_item_has_description_and_docstring():

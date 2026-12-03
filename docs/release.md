@@ -39,8 +39,8 @@ The GitHub Release gets three sets of files:
   scripts.
 - `nexform-bench-<version>-linux-amd64` + `SHA256SUMS-linux-amd64` — one-file
   standalone executable. It bundles Python, PyQt5, PyYAML, python-can,
-  pyserial, numpy, pyusb, pyocd, the three hardware SDKs, the item scripts,
-  configs, trajectories and the `10_identify` executable. A target machine
+  pyserial, numpy, the three hardware SDKs, the item scripts, configs and
+  trajectories. A target machine
   needs no Python environment; only the base Linux system libraries remain.
   Logs and `var/` go next to the executable, falling back to
   `~/.local/share/nexform-bench` when that directory is read-only.
@@ -68,7 +68,7 @@ python -m pip install --force-reinstall --no-deps dist/*.whl
 python -c "import nexform_bench; print(nexform_bench.__version__)"
 
 # standalone binary (needs a clean venv: no obsolete `pathlib` backport)
-pip install -e ".[test,imu,production]" pyinstaller pyocd
+pip install -e ".[test,imu]" pyinstaller
 python packaging/build.py --version 0.1.0
 ```
 

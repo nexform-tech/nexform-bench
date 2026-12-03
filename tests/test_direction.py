@@ -2,16 +2,22 @@
 """方向检查纯判据：单步规划与编码器分类。"""
 from __future__ import annotations
 
+import importlib.util
 import math
-import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-ITEMS = REPO / "items"
-if str(ITEMS) not in sys.path:
-    sys.path.insert(0, str(ITEMS))
+ITEM = REPO / "items" / "arm" / "040_direction.py"
 
-from _common import direction as dc  # noqa: E402
+
+def _load():
+    spec = importlib.util.spec_from_file_location("direction_item", ITEM)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+dc = _load()
 
 
 def test_plan_step_prefers_positive_direction():

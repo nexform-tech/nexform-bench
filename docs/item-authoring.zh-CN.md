@@ -104,9 +104,8 @@ with hw.arm_session(ctx, enable=True) as arm:
 | `arm_session(ctx, enable=True)` | litearm-python | 打开 STM32；注册急停回调；关闭时不断言使能 |
 | `gripper_session(ctx)` | litegrip-python | 连接、加载标定、使能；无标定拒绝动作 |
 | `hand_session(ctx)` | LinkerHand SDK | 绕开顶层 `__init__` 的重依赖 |
-| `motor_bus(ctx)` | litegrip.can | 单电机/CAN；注册失能回调 |
 
-- 末端 IMU 不是会话：`items/_common/imu.py` 提供维特 USB 驱动与标定数学，
+- 末端 IMU 不是会话：`items/arm/040_direction.py` 内置维特 USB 驱动与标定数学，
   只被 `arm.direction` 使用；只有 `imu.enabled` 为 true 时才需要 `numpy`。
 - SDK 来源由 `config/hardware.yaml` 的 `sdk_paths` 钉住；导入后断言 `__file__`。
 - 每次运行的实际 SDK 路径会写进运行日志。

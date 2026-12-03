@@ -18,7 +18,6 @@ REAL_ITEMS = [
     "arm.joint_range", "arm.aging", "arm.soft_limit", "arm.motor_zero",
     "arm.finalizer",
     "ee.gripper_cycles", "ee.hand_cycles", "ee.finalizer",
-    "motor.can", "motor.check",
 ]
 
 HARDWARE = {
@@ -46,10 +45,6 @@ HARDWARE = {
         "fist_pose": [0, 0, 0, 0, 0, 0],
         "open_pose": [100, 50, 100, 100, 100, 100],
         "move_s": 0.01, "thumb_delay_s": 0.0, "cycles": 2,
-    },
-    "motor": {
-        "channel": "can0", "can_id": 1, "type": "DM4310",
-        "kp": 30.0, "kd": 1.0, "move_rad": 0.05, "move_s": 0.1,
     },
     "end_effector": {"kind": "gripper"},
 }

@@ -4,10 +4,7 @@
 不需要硬件：只导入模块、构造不碰设备的对象、检查方法/属性存在。
 SDK 没装时跳过；联调时这样跑：
 
-    NEXFORM_BENCH_SDK_PATHS=\
-/home/llx/litearm-production-host/sdk/litearm-python/src:\
-/home/llx/litearm-production-host/sdk/litegrip-python/src:\
-/home/llx/litearm-production-host/sdk/linkerbot-python-sdk/src \
+    NEXFORM_BENCH_SDK_PATHS=$PWD/sdk/litearm-python/src:$PWD/sdk/litegrip-python/src \
     pytest tests/test_sdk_contract.py -q
 """
 from __future__ import annotations

@@ -25,12 +25,12 @@ def test_main_window_lists_demo_items(qt_app):
     cfg.items_allow = []
     window = MainWindow(cfg, _session(), None)
     ids = [window.specs[i]["id"] for i in window.order]
-    assert "demo.hello" in ids
-    assert "demo.finalizer" in ids
+    assert "arm.pretest" in ids
+    assert "ee.finalizer" in ids
     # 每个目录一个 tab 页；所有页的行数加起来等于测试项数。
     assert sum(table.rowCount() for table in window.item_tables.values()) == len(
         window.order)
-    assert window._row_of("demo.hello") >= 0
+    assert window._row_of("arm.pretest") >= 0
     # 所有 Tab 页里，默认可用的项都勾选。
     enabled = {i for i in window.order if not window._is_disabled(i)}
     assert window.checked == enabled
@@ -40,7 +40,7 @@ def test_order_can_be_changed(qt_app):
     cfg = load_config()
     cfg.items_allow = []
     window = MainWindow(cfg, _session(), None)
-    target = "demo.hello"
+    target = "arm.pretest"
     table = _table(window, target)
     before = window.order.index(target)
     window.item_tabs.setCurrentWidget(table)
@@ -56,12 +56,12 @@ def test_checkbox_selection_drives_start_list(qt_app):
     cfg = load_config()
     cfg.items_allow = []
     window = MainWindow(cfg, _session(), None)
-    row = window._row_of("demo.hello")
-    item = _table(window, "demo.hello").item(row, 0)
+    row = window._row_of("arm.pretest")
+    item = _table(window, "arm.pretest").item(row, 0)
     item.setCheckState(Qt.Unchecked)
-    assert "demo.hello" not in window.checked
+    assert "arm.pretest" not in window.checked
     item.setCheckState(Qt.Checked)
-    assert "demo.hello" in window.checked
+    assert "arm.pretest" in window.checked
 
 
 def test_disabled_items_are_unchecked_but_can_be_manually_enabled(qt_app):
@@ -120,10 +120,10 @@ def test_items_allow_marks_other_groups_disabled(qt_app):
     cfg.items_allow = ["arm.*"]
     window = MainWindow(cfg, _session(), None)
     # 列表仍显示全部脚本，只是非本工位的项标为未启用。
-    assert "demo.hello" in window.specs
-    assert window._is_disabled("demo.hello")
+    assert "ee.finalizer" in window.specs
+    assert window._is_disabled("ee.finalizer")
     assert not window._is_disabled("arm.pretest")
-    assert "items_allow" in window._disabled_reason("demo.hello")
+    assert "items_allow" in window._disabled_reason("ee.finalizer")
 
 
 def test_start_asks_environment_once_and_can_be_cancelled(qt_app, monkeypatch):
@@ -161,26 +161,10 @@ def test_start_runs_only_the_current_tab(qt_app):
     enabled = {i for i in window.order if not window._is_disabled(i)}
     assert window.checked == enabled
 
-    for group in ("demo", "arm"):
+    for group in ("arm", "ee"):
         window.item_tabs.setCurrentWidget(window.item_tables[group])
         expected = {i for i in groups[group] if not window._is_disabled(i)}
         assert set(window._start_ids()) == expected
-
-
-def test_service_tab_is_visible_and_manually_enabled(qt_app):
-    cfg = load_config()
-    cfg.items_allow = ["arm.*"]
-    window = MainWindow(cfg, _session(), None)
-    assert "service" in window.item_tables
-    assert "service.activate" not in window.checked
-
-    table = _table(window, "service.activate")
-    row = window._row_of("service.activate")
-    window.item_tabs.setCurrentWidget(table)
-    table.item(row, 0).setCheckState(Qt.Checked)
-    assert "service.activate" in window.checked
-    assert "service.activate" in window._start_ids()
-    assert table.item(row, 4).text() == "手动启用"
 
 
 def test_groups_are_tabs_named_after_script_directories(qt_app):
@@ -189,13 +173,12 @@ def test_groups_are_tabs_named_after_script_directories(qt_app):
     window = MainWindow(cfg, _session(), None)
     groups = window._grouped_ids()
     assert "arm" in groups
-    assert "demo" in groups
     assert "ee" in groups
 
     labels = [window.item_tabs.tabText(i)
               for i in range(window.item_tabs.count())]
     assert any(text.startswith("arm（") for text in labels)
-    assert any(text.startswith("demo（") for text in labels)
+    assert any(text.startswith("ee（") for text in labels)
     # 每个 tab 页里就是该目录下的脚本。
     for group, ids in groups.items():
         assert window.item_tables[group].rowCount() == len(ids)

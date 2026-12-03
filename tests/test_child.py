@@ -7,7 +7,8 @@ from pathlib import Path
 from conftest import (REPO, EventStream, child_cmd, run_child, send,
                       write_item)
 
-DEMO = Path(__file__).resolve().parents[1] / "items"
+FIXTURE_ITEMS = (Path(__file__).resolve().parents[1]
+                 / "tests" / "fixtures" / "items")
 
 
 def _events(events, kind):
@@ -16,7 +17,7 @@ def _events(events, kind):
 
 def test_demo_run_and_item_log(tmp_path, env):
     log_dir = tmp_path / "run"
-    proc, events = run_child(log_dir, [DEMO], ["demo.hello"], env)
+    proc, events = run_child(log_dir, [FIXTURE_ITEMS], ["demo.hello"], env)
 
     assert proc.returncode == 0, proc.stderr
     assert _events(events, "run_start")
@@ -42,7 +43,7 @@ def test_demo_run_and_item_log(tmp_path, env):
 def test_order_is_the_given_order(tmp_path, env):
     log_dir = tmp_path / "run"
     proc, events = run_child(
-        log_dir, [DEMO], ["demo.finalizer", "demo.hello"], env)
+        log_dir, [FIXTURE_ITEMS], ["demo.finalizer", "demo.hello"], env)
     assert proc.returncode == 0
     assert [e["item"] for e in _events(events, "item_start")] == [
         "demo.finalizer", "demo.hello"]
@@ -168,7 +169,7 @@ def run(ctx):
 
 def test_missing_item_is_skipped_with_error(tmp_path, env):
     log_dir = tmp_path / "run"
-    proc, events = run_child(log_dir, [DEMO], ["demo.not_there", "demo.hello"], env)
+    proc, events = run_child(log_dir, [FIXTURE_ITEMS], ["demo.not_there", "demo.hello"], env)
     assert proc.returncode == 0
     assert any("找不到测试项" in e.get("text", "")
                for e in _events(events, "log"))
@@ -177,7 +178,7 @@ def test_missing_item_is_skipped_with_error(tmp_path, env):
 
 def test_per_item_log_is_complete(tmp_path, env):
     log_dir = tmp_path / "run"
-    proc, _events = run_child(log_dir, [DEMO], ["demo.hello"], env, "--fake")
+    proc, _events = run_child(log_dir, [FIXTURE_ITEMS], ["demo.hello"], env, "--fake")
     assert proc.returncode == 0
     text = (log_dir / "items" / "00_demo.hello.log").read_text(encoding="utf-8")
     assert "开始：demo.hello" in text

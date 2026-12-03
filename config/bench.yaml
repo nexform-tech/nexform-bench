@@ -22,9 +22,9 @@ app:
   items_allow: ["arm.*"]
   # 本工位不支持的测试项（glob，按 id 匹配）；界面里默认不勾选，
   # 但操作员可以手工勾选强制本次运行（危险项自身仍会二次确认）。
-  # 这台工位只接整臂，没有末端执行器、也没有单电机台架。
+  # 这台工位只接整臂，没有末端执行器。
   # arm.motor_zero 写电机 Flash 零点、不可逆，默认不勾选。
-  disabled_items: ["ee.*", "motor.*", "arm.motor_zero"]
+  disabled_items: ["ee.*", "arm.motor_zero"]
   logs_dir: "logs"
   outbox_dir: "var/outbox"
 

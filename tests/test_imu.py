@@ -2,19 +2,25 @@
 """IMU 数学：四元数差分、正运动学、安装标定与方向判定（纯函数）。"""
 from __future__ import annotations
 
+import importlib.util
 import math
-import sys
 from pathlib import Path
 
 import numpy as np
 import pytest
 
 REPO = Path(__file__).resolve().parents[1]
-ITEMS = REPO / "items"
-if str(ITEMS) not in sys.path:
-    sys.path.insert(0, str(ITEMS))
+ITEM = REPO / "items" / "arm" / "040_direction.py"
 
-from _common import imu  # noqa: E402
+
+def _load():
+    spec = importlib.util.spec_from_file_location("direction_item", ITEM)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+imu = _load()
 
 
 def _rot_axis(axis, angle):

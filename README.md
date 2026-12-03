@@ -16,12 +16,11 @@ This repository is a clean rewrite of [`litearm-production-host`](https://github
 - **Fault monitor**: during a stress run the item side samples arm state and streams it to the **Fault** tab (axis, reason, action); the tab opens automatically on a new fault and keeps the last snapshot after the run ends.
 - **Direction check with IMU**: `arm.direction` keeps the encoder criteria and can verify the real rotation axis with a WitMotion WT9011DCL end-effector IMU; install calibration is built in and can be re-run per fixture.
 - **SDK auto zero**: `arm.motor_zero` ports the production hit-the-stop zeroing flow (0x23 widen, MIT seek, 0x0C write) with per-axis confirmation.
-- **Production tools**: `activate` / `erase-license` / `flash` / `identify` are `service.*` items in the `service` tab (not enabled by default; tick manually). Implementation lives in `items/_common/production/`.
 - **Run history**: filter the local ledger by date, item, script fragment and result; jump to the run directory.
 - **Upload**: local-first, retry with backoff, idempotent.
 - **Deployment check**: `--check` validates item manifests, SDK origins and writable directories.
 
-Test-item skeletons cover the arm, gripper, dexterous hand and single motors. The hardware layer uses only
+Test-item skeletons cover the arm, gripper and dexterous hand. The hardware layer uses only
 `litearm-python`, `litegrip-python` and the LinkerHand SDK.
 
 ## Install
@@ -52,12 +51,12 @@ PYTHONPATH=src python -m nexform_bench --fake     # account tester / litearm123
 ## Standalone binary
 
 Download `nexform-bench-<version>-linux-amd64` from the GitHub Release, make it
-executable and run it. It bundles Python, Qt, the SDKs, the item scripts and the
-identification/pyocd tools, so **no Python installation is required**.
+executable and run it. It bundles Python, Qt, the SDKs and the item scripts, so **no Python
+installation is required**.
 
 ```bash
 chmod +x nexform-bench-0.1.0-linux-amd64
-./nexform-bench-0.1.0-linux-amd64 --fake    # offline demo
+./nexform-bench-0.1.0-linux-amd64 --fake    # offline run
 ```
 
 Logs and `var/` are written next to the executable (falling back to
@@ -68,8 +67,7 @@ with glibc, X11 and the usual udev/CAN permissions is still required.
 
 Merging Conventional Commits to `main` triggers semantic-release (tag + GitHub
 Release). A `package` job builds the sdist and wheel, and a `binary` job builds a
-**self-contained Linux executable** (Python, Qt, SDKs, items, pyocd and
-`10_identify` bundled). Each binary build pulls the latest `litearm-python` and
+**self-contained Linux executable** (Python, Qt, SDKs and items bundled). Each binary build pulls the latest `litearm-python` and
 `litegrip-python` from GitHub; the hand SDK stays pinned. PRs build the package
 and the binary too, so broken packaging is caught before a tag exists. This is an internal product and is
 **not published to PyPI**. See [Release and packaging](docs/release.md).
@@ -136,10 +134,10 @@ logs/
 
 ## Known gaps
 
-- **Real-hardware verification (2026-11-30)**: the seven arm items pass on the real arm (`Litearm1.12.3-7J`); end-effector and single-motor items are unverified because this station has no such hardware (disabled by default via `disabled_items`).
-- **Production port**: the IMU direction check, `arm.motor_zero` and the four `service.*` tools are covered offline and with the fake SDK, but have not been run on hardware yet.
-- **Standalone binary**: built and smoke-tested (`--check`, frozen listing/child/pyocd/identify) in CI, but not yet exercised against a real arm.
-- **Zeroing**: `arm.motor_zero` needs firmware ≥ 1.14.2 and writes motor flash (irreversible); it is disabled by default in `config/bench.yaml` so a normal run never includes it. Run it on its own with an operator holding the axis. The four production tools are `service.*` items in the `service` tab (not enabled by default).
+- **Real-hardware verification (2026-11-30)**: the seven arm items pass on the real arm (`Litearm1.12.3-7J`); end-effector items are unverified because this station has no such hardware (disabled by default via `disabled_items`).
+- **IMU / zeroing**: the IMU direction check and `arm.motor_zero` are covered offline and with the fake SDK, but have not been run on hardware yet.
+- **Standalone binary**: built and smoke-tested (`--check`, frozen listing/child) in CI, but not yet exercised against a real arm.
+- **Zeroing**: `arm.motor_zero` needs firmware ≥ 1.14.2 and writes motor flash (irreversible); it is disabled by default in `config/bench.yaml` so a normal run never includes it. Run it on its own with an operator holding the axis.
 - **Motor identity / parameter comparison**: `litegrip.can` `read_param` can cover it; `save_params` writes flash and is irreversible, so it is not automated.
 - **Criterion calibration**: `arm.repeat` `max_range_rad` and gripper `min_stroke_mm` are placeholders until measured on the real machine.
 - **Upload granularity**: one record per run; per-item records require registering a `testItem` on the server first.
@@ -149,7 +147,6 @@ logs/
 - [Documentation index](docs/index.md)
 - [Architecture](docs/architecture.md)
 - [Authoring test items](docs/item-authoring.md)
-- [Production tools](docs/production-tools.md)
 - [Setup](docs/setup.md)
 
 ## License

@@ -16,12 +16,11 @@ NexForm Bench 是 NexForm 产品体系的出厂测试台。操作员登录后勾
 - **故障监控**：压力测试运行中由测试项一侧采样机械臂状态，底部「故障」页实时显示哪根轴、原因与处置；故障出现时自动翻页，运行结束后保留最后一次快照。
 - **带 IMU 的方向检查**：`arm.direction` 保留编码器判据，并可接维特 WT9011DCL 末端 IMU 验证真实旋转轴；内置一套安装标定，换夹具后可重新标定。
 - **SDK 自动标零**：`arm.motor_zero` 移植产线贴挡标零流程（0x23 放宽、MIT 寻位、0x0C 写零），每轴写零前人工确认。
-- **产线工具**：`activate` / `erase-license` / `flash` / `identify` 是 `service` Tab 里的 4 个测试项（默认未启用，需手工勾选）；实现放在 `items/_common/production/`。
 - **运行历史**：按日期、测试项、脚本片段、结果过滤本地台账，直接跳到运行目录。
 - **上传**：本地优先，断网重试、幂等；先落盘再上传。
 - **部署自检**：`--check` 检查测试项清单、SDK 来源、日志/队列目录可写性。
 
-测试项骨架覆盖整臂、夹爪、灵巧手与单电机；硬件层只用三套 SDK：
+测试项骨架覆盖整臂、夹爪与灵巧手；硬件层只用三套 SDK：
 `litearm-python`、`litegrip-python`、LinkerHand SDK。
 
 ## 安装
@@ -52,8 +51,7 @@ PYTHONPATH=src python -m nexform_bench --fake     # 账号 tester / litearm123
 ## 独立二进制
 
 从 GitHub Release 下载 `nexform-bench-<version>-linux-amd64`，加执行权限后直接
-运行。它内置 Python、Qt、三个 SDK、测试项脚本，以及 `10_identify`、pyocd，
-**目标机不需要安装 Python**。
+运行。它内置 Python、Qt、三个 SDK 和测试项脚本，**目标机不需要安装 Python**。
 
 ```bash
 chmod +x nexform-bench-0.1.0-linux-amd64
@@ -67,7 +65,7 @@ chmod +x nexform-bench-0.1.0-linux-amd64
 
 Conventional Commits 合入 `main` 后触发 semantic-release（打 tag、建 GitHub
 Release）；`package` 作业构建 sdist 与 wheel，`binary` 作业构建**自包含的
-Linux 可执行文件**（Python、Qt、SDK、测试项、pyocd、`10_identify` 全部内置），
+Linux 可执行文件**（Python、Qt、SDK、测试项全部内置），
 每次构建前自动拉取 GitHub 上最新的 `litearm-python` 与 `litegrip-python`，
 灵巧手 SDK 固定仓内版本。PR 也会先构建包和二进制，坏掉的打包配置在产生 tag
 之前就会被拦下。本仓库是
@@ -134,10 +132,10 @@ logs/
 
 ## 已知缺口
 
-- **真机验证（2026-11-30）**：整臂 7 项已在真机（`Litearm1.12.3-7J`）通过；末端执行器与单电机项因本工位未接硬件，尚未验证（已用 `disabled_items` 默认禁用）。
-- **产线迁移**：IMU 方向检查、`arm.motor_zero` 与 4 个 `service.*` 工具只做了离线/假 SDK 验证，尚未上真机。
-- **独立二进制**：CI 里已构建并自检（`--check`、冻结 listing/child/pyocd/identify），但尚未接真机跑过。
-- **标零**：`arm.motor_zero` 要求固件 ≥ 1.14.2，且写电机 Flash 不可逆；已在 `config/bench.yaml` 默认禁用，常规测试不会带上它。必须单独跑并有人托住轴再确认。四个产线工具是 `service` Tab 里的 `service.*` 测试项（默认未启用）。
+- **真机验证（2026-11-30）**：整臂 7 项已在真机（`Litearm1.12.3-7J`）通过；末端执行器项因本工位未接硬件，尚未验证（已用 `disabled_items` 默认禁用）。
+- **IMU / 标零**：IMU 方向检查与 `arm.motor_zero` 只做了离线/假 SDK 验证，尚未上真机。
+- **独立二进制**：CI 里已构建并自检（`--check`、冻结 listing/child），但尚未接真机跑过。
+- **标零**：`arm.motor_zero` 要求固件 ≥ 1.14.2，且写电机 Flash 不可逆；已在 `config/bench.yaml` 默认禁用，常规测试不会带上它。必须单独跑并有人托住轴再确认。
 - **电机身份 / 参数比对**：`litegrip.can` 的 `read_param` 可补；`save_params` 写 Flash 不可逆，不自动做。
 - **判据标定**：`arm.repeat` 的 `max_range_rad`、夹爪 `min_stroke_mm` 是占位值，须真机标定。
 - **上传粒度**：一次运行一条记录；若服务端要求每项一条，需要先注册 `testItem`。
@@ -147,7 +145,6 @@ logs/
 - [文档索引](docs/index.zh-CN.md)
 - [架构](docs/architecture.zh-CN.md)
 - [测试项编写](docs/item-authoring.zh-CN.md)
-- [产线工具](docs/production-tools.zh-CN.md)
 - [安装与验证](docs/setup.zh-CN.md)
 
 ## 许可证

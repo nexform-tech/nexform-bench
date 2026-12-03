@@ -103,9 +103,8 @@ with hw.arm_session(ctx, enable=True) as arm:
 | `arm_session(ctx, enable=True)` | litearm-python | Opens STM32, registers the e-stop callback |
 | `gripper_session(ctx)` | litegrip-python | Connects, loads calibration, enables; refuses to move uncalibrated |
 | `hand_session(ctx)` | LinkerHand SDK | Bypasses the heavy top-level `__init__` |
-| `motor_bus(ctx)` | litegrip.can | Single motor/CAN; registers a disable callback |
 
-- The end-effector IMU is not a session: `items/_common/imu.py` provides the
+- The end-effector IMU is not a session: `items/arm/040_direction.py` embeds the
   WitMotion USB driver and calibration math, used only by `arm.direction`.
   `numpy` is needed only when `imu.enabled` is true.
 - `config/hardware.yaml` `sdk_paths` pins the SDK sources; imports assert `__file__`.
