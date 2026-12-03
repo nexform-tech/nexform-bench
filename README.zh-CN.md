@@ -9,11 +9,14 @@ NexForm Bench 是 NexForm 产品体系的出厂测试台。操作员登录后勾
 ## 已实现
 
 - **登录**：复用旧仓已验证的 `/api/v1` 客户端、登录框与本机占位服务。
-- **选择脚本**：主界面勾选本次要跑的测试项。
+- **选择脚本**：主界面勾选本次要跑的测试项；脚本所在目录动态生成 **Tab 页**（页名就是目录名，没有硬编码分组）。**开始测试只运行当前 Tab 页里勾选的项**；每个 Tab 页默认勾选其中所有可用项。标为未启用的项默认不勾选，但操作员可以手工勾选，强制纳入本次运行。**全选 / 全不选**作用于所有 Tab 页；全选会把未启用项也按「手动启用」勾上。
 - **指定顺序**：上移 / 下移调整执行顺序，行顺序就是执行顺序。
 - **执行框架**：每次运行一个独立子进程；单项异常只标失败并继续，超时/停止/急停中止整轮并触发安全回调。
 - **日志**：按 `日期 / 运行 id` 归档，含 `run.json`、`events.jsonl`、`console.log`、`items/NN_<测试项>.log`。
 - **故障监控**：压力测试运行中由测试项一侧采样机械臂状态，底部「故障」页实时显示哪根轴、原因与处置；故障出现时自动翻页，运行结束后保留最后一次快照。
+- **带 IMU 的方向检查**：`arm.direction` 保留编码器判据，并可接维特 WT9011DCL 末端 IMU 验证真实旋转轴；内置一套安装标定，换夹具后可重新标定。
+- **SDK 自动标零**：`arm.motor_zero` 移植产线贴挡标零流程（0x23 放宽、MIT 寻位、0x0C 写零），每轴写零前人工确认。
+- **产线工具**：`activate` / `erase-license` / `flash` / `identify` 收在一个 CLI（`nexform-bench-production`），同时也作为 `service` Tab 里的 4 个测试项出现（默认未启用，需手工勾选）。
 - **运行历史**：按日期、测试项、脚本片段、结果过滤本地台账，直接跳到运行目录。
 - **上传**：本地优先，断网重试、幂等；先落盘再上传。
 - **部署自检**：`--check` 检查测试项清单、SDK 来源、日志/队列目录可写性。
@@ -37,6 +40,7 @@ nexform-bench --check          # 只做部署自检
 nexform-bench --mock           # 本机占位认证 + 真实硬件（真机联调）
 nexform-bench --fake           # 不碰硬件，强制本机占位服务
 nexform-bench-items            # 命令行列出测试项
+nexform-bench-production activate|erase-license|flash|identify
 pytest                         # 框架、契约与端到端测试
 ```
 
@@ -82,7 +86,7 @@ def run(ctx):
 
 ## 硬件配置与 SDK
 
-硬件参数在 `config/hardware.yaml`；判据覆盖在 `config/criteria.yaml`；本工位不支持的测试项用 `config/bench.yaml` 的 `disabled_items`（glob）默认禁用。
+硬件参数在 `config/hardware.yaml`；判据覆盖在 `config/criteria.yaml`；本工位不支持的测试项用 `config/bench.yaml` 的 `disabled_items`（glob）默认禁用，不在 `items_allow` 里的项也标为未启用。两类项都仍显示在列表里，并按脚本目录分组。
 
 ⚠ 本机有两份都叫 `litegrip` 的仓，裸 `import` 会落到旧的那份。`config/hardware.yaml`
 的 `sdk_paths` 钉住规范仓，共用层在导入后断言 `__file__` 落在其中，落错直接失败。
@@ -107,8 +111,8 @@ logs/
 ## 已知缺口
 
 - **真机验证（2026-11-30）**：整臂 7 项已在真机（`Litearm1.12.3-7J`）通过；末端执行器与单电机项因本工位未接硬件，尚未验证（已用 `disabled_items` 默认禁用）。
-- **标零**：`litearm-python` 没有标零命令；需要在前置工位完成，或把裸 CAN 标零加回来。
-- **关节满行程 / 老化**：需要动作轨迹，尚未拆成测试项。
+- **产线迁移**：IMU 方向检查、`arm.motor_zero` 与 4 个 `service.*` 工具只做了离线/假 SDK 验证，尚未上真机。
+- **标零**：`arm.motor_zero` 要求固件 ≥ 1.14.2，且写电机 Flash 不可逆；已在 `config/bench.yaml` 默认禁用，常规测试不会带上它。必须单独跑并有人托住轴再确认。四个产线工具既有 CLI，也作为 `service` Tab 里的 `service.*` 测试项出现（默认未启用）。
 - **电机身份 / 参数比对**：`litegrip.can` 的 `read_param` 可补；`save_params` 写 Flash 不可逆，不自动做。
 - **判据标定**：`arm.repeat` 的 `max_range_rad`、夹爪 `min_stroke_mm` 是占位值，须真机标定。
 - **上传粒度**：一次运行一条记录；若服务端要求每项一条，需要先注册 `testItem`。
@@ -118,6 +122,7 @@ logs/
 - [文档索引](docs/index.zh-CN.md)
 - [架构](docs/architecture.zh-CN.md)
 - [测试项编写](docs/item-authoring.zh-CN.md)
+- [产线工具](docs/production-tools.zh-CN.md)
 - [安装与验证](docs/setup.zh-CN.md)
 
 ## 许可证

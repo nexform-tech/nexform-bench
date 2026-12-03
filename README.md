@@ -9,11 +9,14 @@ This repository is a clean rewrite of [`litearm-production-host`](https://github
 ## Implemented
 
 - **Login**: reuses the proven `/api/v1` client, login dialog and local mock server.
-- **Select scripts**: check the items to run in the main window.
+- **Select scripts**: check the items to run; each script directory becomes its own **tab** (dynamic groups, tab name = directory name; no hard-coded groups). **Start runs only the checked items in the current tab**; every tab starts with all enabled items checked. Items marked not enabled stay unchecked by default, but the operator can tick their checkbox to force them into this run. **Select all / deselect all** apply to every tab; select all also ticks not-enabled items (as manual enable).
 - **Ordering**: move items up/down; row order is execution order.
 - **Runner**: one subprocess per run; an item exception fails only that item, while timeout/stop/e-stop aborts the run and fires safety callbacks.
 - **Logs**: `date / run id` directories with `run.json`, `events.jsonl`, `console.log`, and `items/NN_<item>.log`.
 - **Fault monitor**: during a stress run the item side samples arm state and streams it to the **Fault** tab (axis, reason, action); the tab opens automatically on a new fault and keeps the last snapshot after the run ends.
+- **Direction check with IMU**: `arm.direction` keeps the encoder criteria and can verify the real rotation axis with a WitMotion WT9011DCL end-effector IMU; install calibration is built in and can be re-run per fixture.
+- **SDK auto zero**: `arm.motor_zero` ports the production hit-the-stop zeroing flow (0x23 widen, MIT seek, 0x0C write) with per-axis confirmation.
+- **Production tools**: `activate` / `erase-license` / `flash` / `identify` as one CLI (`nexform-bench-production`), and also as `service.*` items in a `service` tab (not enabled by default; tick manually to run).
 - **Run history**: filter the local ledger by date, item, script fragment and result; jump to the run directory.
 - **Upload**: local-first, retry with backoff, idempotent.
 - **Deployment check**: `--check` validates item manifests, SDK origins and writable directories.
@@ -37,6 +40,7 @@ nexform-bench --check          # deployment self-check only
 nexform-bench --mock           # local mock auth + real hardware
 nexform-bench --fake           # no hardware, local mock server
 nexform-bench-items            # list test items
+nexform-bench-production activate|erase-license|flash|identify
 pytest                         # framework, contract and end-to-end tests
 ```
 
@@ -82,7 +86,7 @@ See [Authoring test items](docs/item-authoring.md) for the full contract.
 
 ## Hardware and SDKs
 
-Hardware parameters live in `config/hardware.yaml`; criterion overrides in `config/criteria.yaml`; items this station does not support are disabled by `disabled_items` (glob) in `config/bench.yaml`.
+Hardware parameters live in `config/hardware.yaml`; criterion overrides in `config/criteria.yaml`; items this station does not support are disabled by `disabled_items` (glob) in `config/bench.yaml`, while `items_allow` marks everything else as not enabled. Both still show in the list, grouped by script directory.
 
 ⚠ This machine has two repositories named `litegrip`; a bare `import` resolves to the old one.
 `sdk_paths` pins the canonical repositories, and the shared layer asserts that the imported
@@ -107,8 +111,8 @@ logs/
 ## Known gaps
 
 - **Real-hardware verification (2026-11-30)**: the seven arm items pass on the real arm (`Litearm1.12.3-7J`); end-effector and single-motor items are unverified because this station has no such hardware (disabled by default via `disabled_items`).
-- **Zeroing**: `litearm-python` has no zeroing command; do it at a preceding station, or bring back the raw-CAN zero path.
-- **Joint full range / aging**: they need motion trajectories and are not split into items yet.
+- **Production port**: the IMU direction check, `arm.motor_zero` and the four `service.*` tools are covered offline and with the fake SDK, but have not been run on hardware yet.
+- **Zeroing**: `arm.motor_zero` needs firmware ≥ 1.14.2 and writes motor flash (irreversible); it is disabled by default in `config/bench.yaml` so a normal run never includes it. Run it on its own with an operator holding the axis. The four production tools are available as a CLI and as `service.*` items in the `service` tab (not enabled by default).
 - **Motor identity / parameter comparison**: `litegrip.can` `read_param` can cover it; `save_params` writes flash and is irreversible, so it is not automated.
 - **Criterion calibration**: `arm.repeat` `max_range_rad` and gripper `min_stroke_mm` are placeholders until measured on the real machine.
 - **Upload granularity**: one record per run; per-item records require registering a `testItem` on the server first.
@@ -118,6 +122,7 @@ logs/
 - [Documentation index](docs/index.md)
 - [Architecture](docs/architecture.md)
 - [Authoring test items](docs/item-authoring.md)
+- [Production tools](docs/production-tools.md)
 - [Setup](docs/setup.md)
 
 ## License

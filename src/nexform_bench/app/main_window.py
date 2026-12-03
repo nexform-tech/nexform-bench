@@ -38,6 +38,7 @@ STATUS_TEXT = {
     "aborted": "中止",
     "invalid": "清单错误",
     "disabled": "未启用",
+    "manual": "手动启用",
 }
 STATUS_COLOR = {
     "pending": "#666666",
@@ -48,6 +49,7 @@ STATUS_COLOR = {
     "aborted": "#a15c00",
     "invalid": "#c0392b",
     "disabled": "#999999",
+    "manual": "#8a4b00",
 }
 LOG_COLOR = {
     "info": "#333333",
@@ -251,25 +253,11 @@ class MainWindow(QMainWindow):
         self.progress.setFormat("未开始")
         outer.addWidget(self.progress)
 
-        # 测试项表
-        self.table = QTableWidget(0, 6)
-        self.table.setHorizontalHeaderLabels(
-            ["选择", "测试项", "域", "脚本", "状态", "说明"])
-        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.table.setSelectionMode(QAbstractItemView.SingleSelection)
-        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.table.verticalHeader().setDefaultSectionSize(24)
-        header = self.table.horizontalHeader()
-        header.setSectionResizeMode(COL_CHECK, QHeaderView.ResizeToContents)
-        header.setSectionResizeMode(COL_TITLE, QHeaderView.Interactive)
-        header.setSectionResizeMode(COL_DOMAIN, QHeaderView.ResizeToContents)
-        header.setSectionResizeMode(COL_SCRIPT, QHeaderView.Interactive)
-        header.setSectionResizeMode(COL_STATUS, QHeaderView.ResizeToContents)
-        header.setSectionResizeMode(COL_DETAIL, QHeaderView.Stretch)
-        self.table.setColumnWidth(COL_TITLE, 220)
-        self.table.setColumnWidth(COL_SCRIPT, 240)
-        self.table.itemChanged.connect(self._on_item_changed)
-        self.table.itemDoubleClicked.connect(lambda _i: self._open_selected_script())
+        # 测试项：每个脚本目录一个 tab 页，页内是该项的脚本。
+        self.item_tabs = QTabWidget()
+        self.item_tabs.setTabPosition(QTabWidget.North)
+        self.item_tabs.setDocumentMode(True)
+        self.item_tables: Dict[str, QTableWidget] = {}
 
         # 日志 + 原始输出
         self.log_view = QPlainTextEdit()
@@ -288,7 +276,7 @@ class MainWindow(QMainWindow):
         self.tabs = tabs
 
         split = QSplitter(Qt.Vertical)
-        split.addWidget(self.table)
+        split.addWidget(self.item_tabs)
         split.addWidget(tabs)
         split.setStretchFactor(0, 3)
         split.setStretchFactor(1, 2)
@@ -329,25 +317,22 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, "无法读取测试项", str(exc))
             return
         specs = {str(s["id"]): s for s in (data.get("items") or [])}
-        allow = list(getattr(self.cfg, "items_allow", []) or [])
-        if allow:
-            specs = {item_id: spec for item_id, spec in specs.items()
-                     if any(fnmatch.fnmatch(item_id, pattern)
-                            for pattern in allow)}
         errors = list(data.get("errors") or [])
         shadows = list(data.get("shadows") or [])
 
         old_order = [i for i in self.order if i in specs]
         new_ids = [i for i in specs if i not in old_order]
         new_ids.sort(key=lambda i: (int(specs[i].get("order") or 100), i))
-        self.order = old_order + new_ids
         self.specs = specs
+        self.order = old_order + new_ids
+        self._normalize_order()
         if self._first_load:
+            # 默认选中：所有 Tab 页里**可用**的脚本；未启用项不勾选。
             self.checked = {i for i in self.order if not self._is_disabled(i)}
             self._first_load = False
         else:
-            self.checked = {i for i in self.checked
-                            if i in specs and not self._is_disabled(i)}
+            # 刷新列表保留操作员的手动勾选（包括手动勾选的未启用项）。
+            self.checked = {i for i in self.checked if i in specs}
         self.status = {i: v for i, v in self.status.items() if i in specs}
         self._render_table()
 
@@ -366,101 +351,233 @@ class MainWindow(QMainWindow):
                     f"· {Path(str(e.get('path'))).name}：{e.get('error')}"
                     for e in errors[:8]))
 
+    def _make_item_table(self) -> QTableWidget:
+        """一个分组页里的表格；列与交互行为对所有分组一致。"""
+        table = QTableWidget(0, COL_DETAIL + 1)
+        table.setHorizontalHeaderLabels(
+            ["选择", "测试项", "域", "脚本", "状态", "说明"])
+        table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        table.setSelectionMode(QAbstractItemView.SingleSelection)
+        table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        table.verticalHeader().setDefaultSectionSize(24)
+        header = table.horizontalHeader()
+        header.setSectionResizeMode(COL_CHECK, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(COL_TITLE, QHeaderView.Interactive)
+        header.setSectionResizeMode(COL_DOMAIN, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(COL_SCRIPT, QHeaderView.Interactive)
+        header.setSectionResizeMode(COL_STATUS, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(COL_DETAIL, QHeaderView.Stretch)
+        table.setColumnWidth(COL_TITLE, 220)
+        table.setColumnWidth(COL_SCRIPT, 240)
+        table.itemChanged.connect(
+            lambda item, t=table: self._on_item_changed(t, item))
+        table.itemDoubleClicked.connect(lambda _i: self._open_selected_script())
+        return table
+
     def _render_table(self) -> None:
+        """按脚本目录动态生成 tab 页；每页一张表，页名就是目录名。"""
+        selected = self._selected_id()
+        # 没有选中行时也保留当前 Tab 页，避免运行时重建表格跳回第一页。
+        selected_group = (self._group_of(selected) if selected
+                          else self._current_group())
         self._rendering = True
         try:
-            self.table.setRowCount(0)
-            for row, item_id in enumerate(self.order):
-                spec = self.specs[item_id]
-                self.table.insertRow(row)
-                check = QTableWidgetItem()
-                if self._is_disabled(item_id):
-                    check.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
-                    check.setCheckState(Qt.Unchecked)
-                    check.setToolTip("本工位未启用（config/bench.yaml 的 disabled_items）")
-                else:
-                    check.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable
-                                   | Qt.ItemIsUserCheckable)
-                    check.setCheckState(Qt.Checked if item_id in self.checked
-                                        else Qt.Unchecked)
-                self.table.setItem(row, COL_CHECK, check)
-
-                title = QTableWidgetItem(str(spec.get("title") or item_id))
-                title.setData(Qt.UserRole, item_id)
-                title.setToolTip(str(spec.get("description") or item_id))
-                self.table.setItem(row, COL_TITLE, title)
-
-                self.table.setItem(row, COL_DOMAIN,
-                                   QTableWidgetItem(str(spec.get("domain") or "")))
-
-                script = QTableWidgetItem(Path(str(spec.get("path") or "")).name)
-                script.setToolTip(str(spec.get("path") or ""))
-                self.table.setItem(row, COL_SCRIPT, script)
-
-                if self._is_disabled(item_id):
-                    detail = "本工位未启用"
-                    if spec.get("description"):
-                        detail += "；" + str(spec["description"])
-                    self._paint_status(row, "disabled", detail)
-                else:
-                    status, detail = self.status.get(item_id, ("pending", ""))
-                    if not detail and status in ("pending", "running"):
-                        detail = str(spec.get("description") or "")
-                    self._paint_status(row, status, detail)
+            while self.item_tabs.count():
+                widget = self.item_tabs.widget(0)
+                self.item_tabs.removeTab(0)
+                widget.deleteLater()
+            self.item_tables = {}
+            groups = self._grouped_ids()
+            for group, ids in groups.items():
+                table = self._make_item_table()
+                table.setRowCount(len(ids))
+                for row, item_id in enumerate(ids):
+                    self._render_item_row(table, row, item_id)
+                self.item_tables[group] = table
+                self.item_tabs.addTab(table, f"{group}（{len(ids)}）")
+            target_group = (selected_group
+                            if selected_group in self.item_tables
+                            else next(iter(groups), ""))
+            if target_group in self.item_tables:
+                self.item_tabs.setCurrentIndex(
+                    list(self.item_tables).index(target_group))
+                row = self._row_of_in(self.item_tables[target_group], selected)
+                if row >= 0:
+                    self.item_tables[target_group].selectRow(row)
         finally:
             self._rendering = False
 
-    def _paint_status(self, row: int, status: str, detail: str = "") -> None:
+    def _render_item_row(self, table: QTableWidget, row: int,
+                         item_id: str) -> None:
+        spec = self.specs[item_id]
+        check = QTableWidgetItem()
+        if self._is_disabled(item_id):
+            # 未启用项默认不勾选，但允许操作员手工勾选强制本次运行。
+            check.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable
+                           | Qt.ItemIsUserCheckable)
+            check.setCheckState(Qt.Checked if item_id in self.checked
+                                else Qt.Unchecked)
+            check.setToolTip(self._disabled_reason(item_id)
+                             + "；可手工勾选强制本次运行")
+        else:
+            check.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable
+                           | Qt.ItemIsUserCheckable)
+            check.setCheckState(Qt.Checked if item_id in self.checked
+                                else Qt.Unchecked)
+        table.setItem(row, COL_CHECK, check)
+
+        title = QTableWidgetItem(str(spec.get("title") or item_id))
+        title.setData(Qt.UserRole, item_id)
+        title.setToolTip(str(spec.get("description") or item_id))
+        table.setItem(row, COL_TITLE, title)
+
+        table.setItem(row, COL_DOMAIN,
+                      QTableWidgetItem(str(spec.get("domain") or "")))
+
+        script = QTableWidgetItem(Path(str(spec.get("path") or "")).name)
+        script.setToolTip(str(spec.get("path") or ""))
+        table.setItem(row, COL_SCRIPT, script)
+
+        if self._is_disabled(item_id):
+            detail = self._disabled_reason(item_id)
+            if spec.get("description"):
+                detail += "；" + str(spec["description"])
+            self._paint_status(
+                table, row,
+                "manual" if item_id in self.checked else "disabled", detail)
+        else:
+            status, detail = self.status.get(item_id, ("pending", ""))
+            if not detail and status in ("pending", "running"):
+                detail = str(spec.get("description") or "")
+            self._paint_status(table, row, status, detail)
+
+    def _paint_status(self, table: QTableWidget, row: int, status: str,
+                      detail: str = "") -> None:
         item = QTableWidgetItem(STATUS_TEXT.get(status, status))
         item.setForeground(Qt.black)
         color = STATUS_COLOR.get(status)
         if color:
-            from PyQt5.QtGui import QColor
             item.setForeground(QColor(color))
-        self.table.setItem(row, COL_STATUS, item)
-        self.table.setItem(row, COL_DETAIL, QTableWidgetItem(str(detail or "")))
+        table.setItem(row, COL_STATUS, item)
+        table.setItem(row, COL_DETAIL, QTableWidgetItem(str(detail or "")))
 
     def _set_status(self, item_id: str, status: str, detail: str = "") -> None:
         self.status[item_id] = (status, detail)
         if item_id not in self.specs:
             return
-        for row in range(self.table.rowCount()):
-            cell = self.table.item(row, COL_TITLE)
-            if cell is not None and cell.data(Qt.UserRole) == item_id:
-                if not detail and status in ("pending", "running"):
-                    detail = str(self.specs.get(item_id, {}).get("description") or "")
-                self._paint_status(row, status, detail)
-                break
+        table = self.item_tables.get(self._group_of(item_id))
+        if table is None:
+            return
+        row = self._row_of_in(table, item_id)
+        if row < 0:
+            return
+        if not detail and status in ("pending", "running"):
+            detail = str(self.specs.get(item_id, {}).get("description") or "")
+        self._paint_status(table, row, status, detail)
 
-    def _on_item_changed(self, item: QTableWidgetItem) -> None:
+    def _on_item_changed(self, table: QTableWidget,
+                         item: QTableWidgetItem) -> None:
         if self._rendering or item.column() != COL_CHECK:
             return
-        title = self.table.item(item.row(), COL_TITLE)
+        title = table.item(item.row(), COL_TITLE)
         if title is None:
             return
         item_id = title.data(Qt.UserRole)
-        if self._is_disabled(item_id):
-            return
         if item.data(Qt.CheckStateRole) == Qt.Checked:
             self.checked.add(item_id)
         else:
             self.checked.discard(item_id)
+        if self._is_disabled(item_id):
+            spec = self.specs.get(item_id, {})
+            detail = self._disabled_reason(item_id)
+            if spec.get("description"):
+                detail += "；" + str(spec["description"])
+            self._paint_status(
+                table, item.row(),
+                "manual" if item_id in self.checked else "disabled", detail)
 
     def _set_all_checked(self, checked: bool) -> None:
         if self._busy:
             return
-        self.checked = ({i for i in self.order if not self._is_disabled(i)}
-                        if checked else set())
+        # 全选 = 所有页的所有脚本（未启用项按「手动启用」处理）；
+        # 全不选 = 全部清空。两个按钮都作用于所有 Tab 页。
+        self.checked = set(self.order) if checked else set()
         self._render_table()
 
+    def _is_allowed(self, item_id: str) -> bool:
+        """本工位启用的测试项（items_allow，glob）；空 = 全部启用。"""
+        allow = list(getattr(self.cfg, "items_allow", []) or [])
+        return (not allow
+                or any(fnmatch.fnmatch(str(item_id), str(pattern))
+                       for pattern in allow))
+
     def _is_disabled(self, item_id: str) -> bool:
-        """本工位禁用清单（glob），例如没接末端时禁用 ee.*。"""
+        """不在 items_allow 或在 disabled_items 里。
+
+        列表**始终显示全部脚本**（分组也按目录动态生成）；本工位不支持的项
+        只是标为未启用，不再从列表里消失。
+        """
+        if not self._is_allowed(item_id):
+            return True
         return any(fnmatch.fnmatch(str(item_id), str(pattern))
                    for pattern in (self.cfg.disabled_items or []))
 
+    def _disabled_reason(self, item_id: str) -> str:
+        if not self._is_allowed(item_id):
+            return "本工位未启用（items_allow）"
+        if any(fnmatch.fnmatch(str(item_id), str(pattern))
+               for pattern in (self.cfg.disabled_items or [])):
+            return "本工位未启用（disabled_items）"
+        return ""
+
+    def _group_of(self, item_id: str) -> str:
+        """分组名 = 测试脚本所在目录名（动态，不硬编码）。"""
+        spec = self.specs.get(item_id) or {}
+        path = Path(str(spec.get("path") or ""))
+        return path.parent.name or "未分组"
+
+    def _grouped_ids(self) -> Dict[str, List[str]]:
+        groups: Dict[str, List[str]] = {}
+        for item_id in self.order:
+            groups.setdefault(self._group_of(item_id), []).append(item_id)
+        return groups
+
+    def _normalize_order(self) -> None:
+        """执行顺序 = 界面显示顺序：按目录分组后连续排列。"""
+        groups = self._grouped_ids()
+        self.order = [item_id for ids in groups.values() for item_id in ids]
+
+    def _row_of_in(self, table: Optional[QTableWidget], item_id: str) -> int:
+        if table is None:
+            return -1
+        for row in range(table.rowCount()):
+            cell = table.item(row, COL_TITLE)
+            if cell is not None and cell.data(Qt.UserRole) == item_id:
+                return row
+        return -1
+
+    def _row_of(self, item_id: str) -> int:
+        """测试项在所属分组页里的行号；找不到返回 -1。"""
+        return self._row_of_in(self.item_tables.get(self._group_of(item_id)),
+                               item_id)
+
+    def _current_table(self) -> Optional[QTableWidget]:
+        widget = self.item_tabs.currentWidget()
+        return widget if isinstance(widget, QTableWidget) else None
+
+    def _current_group(self) -> str:
+        table = self._current_table()
+        for group, candidate in self.item_tables.items():
+            if candidate is table:
+                return group
+        return ""
+
     def _selected_id(self) -> str:
-        row = self.table.currentRow()
-        item = self.table.item(row, COL_TITLE) if row >= 0 else None
+        table = self._current_table()
+        if table is None:
+            return ""
+        row = table.currentRow()
+        item = table.item(row, COL_TITLE) if row >= 0 else None
         return str(item.data(Qt.UserRole)) if item is not None else ""
 
     def _move_selected(self, delta: int) -> None:
@@ -469,13 +586,17 @@ class MainWindow(QMainWindow):
         item_id = self._selected_id()
         if not item_id or item_id not in self.order:
             return
+        group = self._group_of(item_id)
         index = self.order.index(item_id)
         target = index + delta
         if target < 0 or target >= len(self.order):
             return
-        self.order[index], self.order[target] = self.order[target], self.order[index]
+        # 只在本分组内上下移动；跨目录换组请直接改脚本所在目录。
+        if self._group_of(self.order[target]) != group:
+            return
+        self.order[index], self.order[target] = (self.order[target],
+                                                 self.order[index])
         self._render_table()
-        self.table.selectRow(target)
 
     def _open_selected_script(self) -> None:
         item_id = self._selected_id()
@@ -497,17 +618,31 @@ class MainWindow(QMainWindow):
         HistoryDialog(self.cfg, self).exec_()
 
     # ── 开始 / 停止 ─────────────────────────────────────────────────────────
+    def _start_ids(self) -> List[str]:
+        """只取当前 Tab 页里勾选的测试项。"""
+        group = self._current_group()
+        if not group:
+            return []
+        return [item_id for item_id in self.order
+                if item_id in self.checked
+                and self._group_of(item_id) == group]
+
     def _on_start(self) -> None:
         if self._busy or self._maintenance_running or self._closing:
             return
-        ids = [i for i in self.order if i in self.checked]
+        group = self._current_group()
+        ids = self._start_ids()
         if not ids:
-            QMessageBox.information(self, "没有选中测试项", "请至少勾选一个测试项。")
+            QMessageBox.information(
+                self, "没有选中测试项",
+                f"当前分组「{group or '—'}」里没有勾选的测试项。")
             return
         test_item = self._resolve_test_item(ids)
         self.test_session = None
         self._pending_ids = list(ids)
         self._set_busy(True)
+        self._append_log("info", "框架",
+                         f"起始分组：{group}（{len(ids)} 项）")
         self._append_log("info", "框架",
                          f"创建测试会话（testItem={test_item}）…")
         gate = SessionGate(self.client, self.cfg, self.session.token,
@@ -662,7 +797,7 @@ class MainWindow(QMainWindow):
         self.fault_page.set_controls(can_maintain=hw_idle,
                                      can_snapshot=hw_idle)
         self.btn_stop.setEnabled(self._busy)
-        self.table.setEnabled(not self._busy)
+        self.item_tabs.setEnabled(not self._busy)
         if bool(getattr(self.cfg, "fake", False)):
             self.btn_clear_faults.setToolTip("fake 模式不接触硬件，维护按钮不可用")
             self.btn_reset_faults.setToolTip("fake 模式不接触硬件，维护按钮不可用")

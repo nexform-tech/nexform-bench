@@ -18,13 +18,19 @@ dependencies = [
 test = [
   "pytest>=8.0",
   "ruff>=0.6",
+  "numpy>=1.23",
 ]
+# 方向检查的末端 IMU（维特 WT9011DCL）需要 numpy。
+imu = ["numpy>=1.23"]
+# 擦除激活需要 pyusb；libusb-package 自带 DLL，Windows 上更可靠。
+production = ["pyusb>=1.2", "libusb-package>=1.0"]
 
 [project.scripts]
 nexform-bench = "nexform_bench.app.main:main"
 nexform-bench-items = "nexform_bench.runner.listing:main"
 nexform-bench-run = "nexform_bench.runner.child:main"
 nexform-bench-maintenance = "nexform_bench.maintenance:main"
+nexform-bench-production = "nexform_bench.production.cli:main"
 
 [tool.setuptools]
 package-dir = {"" = "src"}

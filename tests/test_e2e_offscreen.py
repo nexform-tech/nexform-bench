@@ -50,6 +50,8 @@ def test_full_run_then_upload(qt_app, tmp_path):
                                 uploader=uploader, outbox=outbox, fake=True)
             window.checked = {"demo.hello", "demo.finalizer"}
             window._render_table()
+            # 开始测试只跑当前 Tab 页；这两个都在 demo 页。
+            window.item_tabs.setCurrentWidget(window.item_tables["demo"])
             window._on_start()
 
             _pump(qt_app, lambda: window._run_done, label="运行结束")
@@ -112,15 +114,19 @@ def test_gui_full_run_with_fake_sdk(qt_app, tmp_path, monkeypatch):
         try:
             window = MainWindow(cfg, session, client,
                                 uploader=uploader, outbox=outbox, fake=False)
-            window.checked = set(REAL_ITEMS)
+            # 开始测试只跑当前 Tab 页；这里验证整臂页。
+            arm_ids = [i for i in REAL_ITEMS if window._group_of(i) == "arm"]
+            window.checked = set(arm_ids)
             window._render_table()
+            window.item_tabs.setCurrentWidget(window.item_tables["arm"])
+            start_ids = window._start_ids()
             window._on_start()
 
             _pump(qt_app, lambda: window._run_done, timeout=90, label="运行结束")
             record = json.loads(
                 (window.run_dir / "run.json").read_text(encoding="utf-8"))
             assert record["result"] == "pass"
-            assert len(record["items"]) == len(REAL_ITEMS)
+            assert len(record["items"]) == len(start_ids)
             statuses = {item["status"] for item in record["items"]}
             assert statuses <= {"pass", "skip"}, statuses
 

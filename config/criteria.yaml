@@ -9,3 +9,11 @@
 #
 # demo.simulated_motion:
 #   settle_s: 1.0
+#
+# arm.direction:
+#   imu_calibrate: true      # 只跑一次安装标定
+#   human_verdict: true      # 每轴再让操作员确认
+#
+# arm.motor_zero:            # 本项默认被 disabled_items 禁用
+#   axes: "7,6,5,4,3,2,1"
+#   seek_only: true          # 只寻位，不写电机 Flash

@@ -15,7 +15,8 @@ FAKE_SDK = Path(__file__).resolve().parent / "fakesdk"
 REAL_ITEMS = [
     "arm.pretest", "arm.home", "arm.estop", "arm.direction",
     "arm.can_retest", "arm.zero_g", "arm.repeat",
-    "arm.joint_range", "arm.aging", "arm.soft_limit", "arm.finalizer",
+    "arm.joint_range", "arm.aging", "arm.soft_limit", "arm.motor_zero",
+    "arm.finalizer",
     "ee.gripper_cycles", "ee.hand_cycles", "ee.finalizer",
     "motor.can", "motor.check",
 ]
@@ -67,6 +68,10 @@ CRITERIA = {
     "arm.aging": {"duration_s": 0.5, "speed": 50.0,
                   "sample_hz": 50.0, "log_every_s": 1.0},
     "arm.soft_limit": {"drive_s": 0.2, "drive_hz": 50.0},
+    "arm.motor_zero": {
+        "stall_s": 0.05, "v_seek": 20.0, "drive_rate": 20.0,
+        "seek_timeout_s": 5.0, "axes": "7,6,5,4,3,2,1",
+    },
 }
 
 
