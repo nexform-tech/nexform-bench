@@ -90,7 +90,7 @@ def run(ctx):
             ctx.sleep(1.0 / hz)
 
     elapsed = time.monotonic() - t0
-    ctx.log(f"判据 7 轴齐全 → PASS", "info")
+    ctx.log("判据 7 轴齐全 → PASS", "info")
     ctx.log(f"判据 帧刷新间隔 {max_gap_ms:.1f} ms ≤ {limit_ms:g} ms → "
             f"{'PASS' if max_gap_ms <= limit_ms else 'FAIL'}",
             "info" if max_gap_ms <= limit_ms else "warn")

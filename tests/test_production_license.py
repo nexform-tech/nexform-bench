@@ -13,7 +13,7 @@ SRC = REPO / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from nexform_bench.production import license as lic  # noqa: E402
+from _common.production import license as lic  # noqa: E402
 
 
 def _valid_license(**overrides):

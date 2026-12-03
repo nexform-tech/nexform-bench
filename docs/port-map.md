@@ -30,10 +30,10 @@ The two that test the arm became items, the four service operations became one C
 | --- | --- | --- | --- |
 | `04_方向检查.py` | `items/arm/040_direction.py` + `items/_common/{imu,direction}.py` | ✅ | Encoder criteria plus optional WT9011DCL IMU axis check; built-in mount, `imu_calibrate` re-runs calibration |
 | `06_SDK自动标零.py` | `items/arm/090_motor_zero.py` | ✅ | 0x23 widen, 100 Hz MIT seek, q_zero, 0x0C write, limit restore, re-enable |
-| `激活.py` | `src/nexform_bench/production/activate.py` | ✅ | Cloud or local credential; reads back 0x2F |
-| `擦除激活.py` | `src/nexform_bench/production/erase_license.py` + `dfu.py` | ✅ | DFU udev preflight, sector 6 erase with busy-time guard, UID-checked read-back |
-| `烧录固件.py` | `src/nexform_bench/production/flash.py` | ✅ | pyocd / DAPLink, `.bin/.hex/.elf`, enable precheck |
-| `机械臂参数辨识.py` | `src/nexform_bench/production/identify.py` | ✅ | SDK handshake, reset/enable, bundled `10_identify`, SN template validation |
+| `激活.py` | `items/service/010_activate.py` + `items/_common/production/` | ✅ | Cloud or local credential; reads back 0x2F |
+| `擦除激活.py` | `items/service/020_erase_license.py` + `items/_common/production/dfu.py` | ✅ | DFU udev preflight, sector 6 erase with busy-time guard, UID-checked read-back |
+| `烧录固件.py` | `items/service/030_flash.py` + `items/_common/production/flash.py` | ✅ | pyocd / DAPLink, `.bin/.hex/.elf`, enable precheck |
+| `机械臂参数辨识.py` | `items/service/040_identify.py` + `items/_common/production/identify.py` | ✅ | SDK handshake, reset/enable, bundled `10_identify`, SN template validation |
 
 The four service operations are also exposed as `items/service/` wrappers, so
 they appear in the host's `service` tab (not enabled by default).
@@ -43,8 +43,8 @@ Differences from the source scripts:
 - No dependency on `litearm-production-host`; the activation client, DFU engine
   and udev preflight are reimplemented here.
 - Hard-coded `/home/qql/...` paths are gone: SDK paths come from
-  `config/hardware.yaml`, production settings from `config/production.yaml`
-  (gitignored), tool paths from CLI flags or environment variables.
+  `config/hardware.yaml`; flash/identify defaults may come from the optional
+  gitignored `config/production.yaml` or from item criteria.
 - The IMU install rotation stays in `items/_common/imu.py` as a built-in value
   with an external override at `imu.cal_file`.
 
@@ -71,9 +71,8 @@ full arm only, so the full-arm nine are delivered first.
   `imu.enabled` is true, both the encoder and IMU criteria must pass. IMU is
   off by default (source enables it by default); calibration returns to the
   pre-calibration pose instead of leaving the arm at the calibration pose.
-- **Production tools**: the source `--host` option is gone; SDK paths come
-  from `config/hardware.yaml` and production settings from
-  `config/production.yaml`. Identification always writes a non-conflicting
-  output file instead of prompting to overwrite.
+- **Production tools**: there is no separate CLI; the four operations are
+  `service.*` items. SDK paths come from `config/hardware.yaml`; identification
+  writes a non-conflicting output file instead of prompting to overwrite.
 - **E-stop**: the motor-feedback criteria are ported; the manual "no coasting" check
   is still recommended on the floor.

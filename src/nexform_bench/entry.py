@@ -27,7 +27,12 @@ def main(argv=None) -> int:
         # 调试/自检：直接执行包内的 10_identify。
         import os
 
-        from .production.identify import discover_tools
+        from .paths import data_root
+
+        items_dir = data_root() / "items"
+        if str(items_dir) not in sys.path:
+            sys.path.insert(0, str(items_dir))
+        from _common.production.identify import discover_tools
         tool = discover_tools().identify
         if tool is None:
             print("未找到 10_identify", file=sys.stderr)

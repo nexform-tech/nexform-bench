@@ -13,7 +13,7 @@ SRC = REPO / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from nexform_bench.production import identify  # noqa: E402
+from _common.production import identify  # noqa: E402
 
 
 def test_parse_probe_output_accepts_7j_firmware():

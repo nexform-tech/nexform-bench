@@ -38,7 +38,7 @@ def run(ctx):
         ctx.skip("未配置 firmware 判据（固件路径）")
 
     from _common.service_report import ItemReport
-    from nexform_bench.production import flash
+    from _common.production import flash
 
     result = flash.run(
         ItemReport(ctx),

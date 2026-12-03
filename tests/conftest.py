@@ -17,6 +17,9 @@ DEMO_ITEMS = REPO / "items"
 
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
+# `items/_common` 与测试项共享的库（含产线操作实现）按 items 目录导入。
+if str(DEMO_ITEMS) not in sys.path:
+    sys.path.insert(0, str(DEMO_ITEMS))
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 

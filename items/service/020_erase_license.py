@@ -29,7 +29,7 @@ def run(ctx):
         return ctx.pass_("fake 擦除激活")
 
     from _common.service_report import ItemReport
-    from nexform_bench.production import erase_license
+    from _common.production import erase_license
 
     result = erase_license.run(
         ItemReport(ctx),

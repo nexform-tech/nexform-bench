@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """把产线工具的步骤记录接到测试项 `ctx` 上。
 
-`nexform_bench.production` 的操作函数只要求一个 `report` 对象，提供
+`_common.production` 的操作函数只要求一个 `report` 对象，提供
 `info/ok/warn/error/step/confirm`。测试项里用这个适配器，日志进入运行台账，
 人工确认走界面，而不是命令行。
 """

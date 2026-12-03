@@ -17,7 +17,6 @@ from typing import Callable, Optional, Tuple
 
 from . import dfu
 from .precheck import ensure_disabled
-from .report import Context
 from .sdk import choose_port, import_litearm, resolve_port
 
 
@@ -49,7 +48,7 @@ def _read_with_retry(litearm, port: str, *, timeout_s: float,
             time.sleep(0.5)
 
 
-def run(ctx: Context, *, port: str = "", timeout: float = 60.0,
+def run(ctx, *, port: str = "", timeout: float = 60.0,
         disable: bool = False, force: bool = False,
         repair: bool = True) -> dict:
     """执行擦除激活；返回 ``{ok, detail, data}``。"""

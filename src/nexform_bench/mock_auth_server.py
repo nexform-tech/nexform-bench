@@ -24,13 +24,12 @@ import gzip
 import hashlib
 import hmac
 import json
-import os
 import re
 import secrets
 import threading
 import time
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from email.parser import BytesParser
 from email.policy import default as email_policy
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer

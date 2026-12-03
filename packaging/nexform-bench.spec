@@ -81,7 +81,7 @@ for name in ("README.md", "README.zh-CN.md"):
 hiddenimports = ["yaml", "numpy"]
 for package in ("serial", "usb", "can"):
     hiddenimports += collect_submodules(package)
-hiddenimports += collect_submodules("nexform_bench.production")
+# 产线操作实现随 items 以源码文件打包，运行时从 sys.path 导入。
 for package in ("pyocd", "cmsis_pack_manager", "pylink", "intelhex",
                 "elftools", "libusb_package"):
     try:

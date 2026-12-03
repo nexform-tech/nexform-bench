@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""LiteArm 机械臂参数辨识（无 GUI 命令行版）。
+"""LiteArm 机械臂参数辨识。
 
 流程：
 
@@ -9,7 +9,7 @@
 判据：握手成功要求 ``firmware: LitearmX.Y.Z-7J | n = 7``；辨识成功要求
 ``10_identify`` 退出码 0 且输出目录里出现 ``SN_*.yaml``。
 
-``10_identify`` 已随仓放在 ``vendor/identify/``；可用 ``--bin-dir`` /
+``10_identify`` 已随仓放在 ``vendor/identify/``；可用 ``bin_dir`` 参数 /
 ``NEXFORM_BENCH_IDENT_BIN_DIR`` / ``config/production.yaml`` 的
 ``identify.bin_dir`` 覆盖。
 
@@ -31,9 +31,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Iterable, List, Optional
 
-from ..paths import data_root
+from nexform_bench.paths import data_root
 from .config import load_tool_config
-from .report import Context
 
 LITEARM_VID = 0x1D50
 LITEARM_PID = 0x606F
@@ -300,7 +299,7 @@ def _connect_arm(port: str):
     return import_litearm().Arm(port=port).connect()
 
 
-def probe_device(ctx: Context, port: str) -> ProbeResult:
+def probe_device(ctx, port: str) -> ProbeResult:
     """用 litearm SDK 握手，不再依赖 litearm-cpp 命令行。"""
     arm = None
     try:
@@ -319,7 +318,7 @@ def probe_device(ctx: Context, port: str) -> ProbeResult:
     return parse_probe_output(f"firmware: {firmware} | n = {joints}", 0)
 
 
-def run_prepare(ctx: Context, port: str, action: str) -> tuple:
+def run_prepare(ctx, port: str, action: str) -> tuple:
     label = "复位" if action == "reset" else "使能"
     arm = None
     try:
@@ -434,7 +433,7 @@ def resolve_destination(output_arg: str) -> tuple:
     return path, False
 
 
-def run_identify(ctx: Context, identify: Path, arguments: List[str], *,
+def run_identify(ctx, identify: Path, arguments: List[str], *,
                  should_stop=None) -> tuple:
     """流式运行 10_identify，返回 (退出码, 日志尾部, 用时秒)。"""
     program = str(identify)
@@ -480,7 +479,7 @@ def run_identify(ctx: Context, identify: Path, arguments: List[str], *,
     return code, "".join(tail), time.monotonic() - started
 
 
-def run(ctx: Context, *, port: str = "", cycles: int = DEFAULT_CYCLES,
+def run(ctx, *, port: str = "", cycles: int = DEFAULT_CYCLES,
         output: str = "", sn_template: str = "", coeffs: str = "",
         home_first: bool = False, bin_dir: str = "", repo: str = "",
         keep_temp: bool = False, should_stop=None) -> dict:
