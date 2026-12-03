@@ -89,3 +89,50 @@ def test_report_adapter_supports_enable_precheck():
     assert ensure_disabled(module._Report(ctx, steps), Arm(),
                            disable=False) is True
     assert any(row["name"] == "使能预检" for row in steps.rows)
+
+
+def test_erase_item_defaults_to_auto_disable():
+    """整臂收尾保持使能；擦除项默认必须自动失能，否则必然被预检拒绝。"""
+    path = REPO / "items" / "service" / "020_erase_license.py"
+    spec = importlib.util.spec_from_file_location("erase_item", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert module.ITEM["criteria"]["disable"] is True
+
+
+def test_ensure_disabled_disables_after_confirmation():
+    from nexform_bench.production.precheck import ensure_disabled
+
+    class Ctx:
+        def step(self, name, ok, detail=""):
+            return ok
+
+        def warn(self, text):
+            return None
+
+        def confirm(self, prompt, default=False):
+            return True
+
+    class State:
+        def __init__(self, enabled):
+            self.enabled = enabled
+
+    class Arm:
+        def __init__(self):
+            self.enabled = True
+            self.disabled = False
+
+        def get_state(self, refresh=True, timeout=1.0):
+            from types import SimpleNamespace
+            return SimpleNamespace(value=State(self.enabled))
+
+        def disable(self, attempts=12):
+            self.enabled = False
+            self.disabled = True
+
+    arm = Arm()
+    assert ensure_disabled(Ctx(), arm, disable=True) is True
+    assert arm.disabled is True
+    assert arm.enabled is False
+    # 下一步读回的是同一个实例的状态
+    assert arm.get_state().value.enabled is False

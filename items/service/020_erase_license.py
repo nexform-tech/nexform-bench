@@ -16,7 +16,7 @@ ITEM = {
     "criteria": {
         "port": "",
         "timeout": 60.0,
-        "disable": False,
+        "disable": True,          # 整臂测试收尾保持使能；擦除前默认自动失能
         "force": False,
         "repair": True,
     },

@@ -66,6 +66,11 @@ Writes the license record with `CMD_ACTIVATE 0x3F`.
 
 Erases only license sector 6 (`0x080C0000`) through the ROM bootloader.
 
+- The bench item defaults to `disable: true`: the arm tests end with
+  `arm.finalizer` holding the arm enabled, so the item asks for support
+  confirmation, disables the arm, verifies `enabled == false`, and only then
+  enters DFU. Set the `disable` criterion to `false` to require a manually
+  disabled arm instead.
 - Checks DFU access **before** entering DFU. If the user cannot open
   `0483:df11`, entering DFU would leave the board in the bootloader. On Linux
   it can install a udev rule; `--no-repair` disables that.
