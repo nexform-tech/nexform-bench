@@ -31,16 +31,22 @@ PYTHONPATH=src python -m nexform_bench.production activate
 
 ## 配置
 
-复制 `config/production.yaml.example` 为 `config/production.yaml` 并填写联系人
-信息。真实配置已被 gitignore；加载时会拒绝 `REPLACE_ME` 占位符。只有
+`nexform-bench-production` CLI 读取 `config/production.yaml`：复制
+`config/production.yaml.example` 为 `config/production.yaml` 并填写联系人
+信息。真实配置已被 gitignore；加载时会拒绝 `REPLACE_ME` 占位符。只有 CLI 的
 `activate` 需要联系人；烧录与辨识只填工具路径即可。
+
+`service.activate` 测试项**不需要任何配置文件**：激活服务地址与联系人写死在
+`items/service/010_activate.py` 顶部（换产线时改那两个常量）。它不读取
+`production.yaml`，所以单文件版即使解包到临时目录也能直接激活。`license` 与
+`url` 判据仍可覆盖凭据来源与服务地址。
 
 ## activate
 
 通过 `CMD_ACTIVATE 0x3F` 写授权记录。
 
-- 凭据来源：云端（默认，使用 `activation.url` 并提交配置里的联系人），或
-  `--license lic.json` 本地文件。
+- 凭据来源：云端（默认；测试项提交脚本内置联系人，CLI 使用
+  `activation.url` 与配置里的联系人），或 `--license lic.json` 本地文件。
 - 先读 `0x2F`；已激活的设备不重复写，除非 `--force`。
 - 机械臂已使能时拒绝写入；`--disable` 会先失能，有负载时必须先支撑。
 - 写入后回读 `0x2F`，仍未激活即判失败。
