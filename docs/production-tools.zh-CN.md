@@ -44,6 +44,9 @@
 
 通过 ROM bootloader 只擦授权扇区 6（`0x080C0000`）。
 
+- 本项默认 `disable: true`：整臂测试收尾 `arm.finalizer` 会保持使能，因此先
+  请求「已支撑、可以失能」确认，失能并回读确认 `enabled == false` 后才进
+  DFU。判据改成 `disable: false` 可恢复「必须先手动失能」的旧行为。
 - **进 DFU 之前**检查 DFU 权限；打不开 `0483:df11` 时进入 DFU 会把板子卡在
   bootloader。Linux 上可自动安装 udev 规则，`repair: false` 关闭该行为。
 - 擦除成功要求设备忙时长 > 0.15 s；假擦除只忙 ~11 ms，会被拒绝。

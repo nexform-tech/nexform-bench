@@ -16,7 +16,8 @@ ITEM = {
     "criteria": {
         "port": "",
         "timeout": 60.0,
-        "disable": False,
+        # 整臂测试收尾（arm.finalizer）会保持使能；擦除前默认自动失能。
+        "disable": True,
         "force": False,
         "repair": True,
     },
@@ -35,7 +36,7 @@ def run(ctx):
         ItemReport(ctx),
         port=str(ctx.criteria("port", "")),
         timeout=float(ctx.criteria("timeout", 60.0)),
-        disable=bool(ctx.criteria("disable", False)),
+        disable=bool(ctx.criteria("disable", True)),
         force=bool(ctx.criteria("force", False)),
         repair=bool(ctx.criteria("repair", True)),
     )

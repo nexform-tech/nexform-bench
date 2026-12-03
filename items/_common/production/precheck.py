@@ -9,7 +9,7 @@ import time
 
 
 def ensure_disabled(ctx, arm, *, disable: bool) -> bool:
-    """确认未使能；已使能时只有 ``--disable`` 才继续。返回是否可继续。"""
+    """确认未使能；已使能时只有 ``disable=True`` 才继续。返回是否可继续。"""
     try:
         state = arm.get_state(refresh=True, timeout=1.0).value
     except Exception as exc:                     # noqa: BLE001
@@ -21,9 +21,9 @@ def ensure_disabled(ctx, arm, *, disable: bool) -> bool:
         ctx.step(
             "使能预检", False,
             "机械臂处于使能状态，拒绝执行。请先支撑住机械臂并手动失能，"
-            "或加 --disable（有负载会下垂）")
+            "或把本项的 disable 判据设为 true（有负载会下垂）")
         return False
-    ctx.warn("机械臂已使能，按 --disable 执行失能；请确认已支撑")
+    ctx.warn("机械臂已使能，按 disable 判据执行失能；请确认已支撑")
     if not ctx.confirm("确认已支撑、可以失能？", default=False):
         return False
     try:

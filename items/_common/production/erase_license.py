@@ -49,7 +49,7 @@ def _read_with_retry(litearm, port: str, *, timeout_s: float,
 
 
 def run(ctx, *, port: str = "", timeout: float = 60.0,
-        disable: bool = False, force: bool = False,
+        disable: bool = True, force: bool = False,
         repair: bool = True) -> dict:
     """执行擦除激活；返回 ``{ok, detail, data}``。"""
     litearm = import_litearm()
