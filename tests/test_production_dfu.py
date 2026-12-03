@@ -12,7 +12,7 @@ SRC = REPO / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from nexform_bench.production import dfu  # noqa: E402
+from _common.production import dfu  # noqa: E402
 
 
 def test_logical_rules_join_continuations():

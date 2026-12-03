@@ -16,7 +16,7 @@ This repository is a clean rewrite of [`litearm-production-host`](https://github
 - **Fault monitor**: during a stress run the item side samples arm state and streams it to the **Fault** tab (axis, reason, action); the tab opens automatically on a new fault and keeps the last snapshot after the run ends.
 - **Direction check with IMU**: `arm.direction` keeps the encoder criteria and can verify the real rotation axis with a WitMotion WT9011DCL end-effector IMU; install calibration is built in and can be re-run per fixture.
 - **SDK auto zero**: `arm.motor_zero` ports the production hit-the-stop zeroing flow (0x23 widen, MIT seek, 0x0C write) with per-axis confirmation.
-- **Production tools**: `activate` / `erase-license` / `flash` / `identify` as one CLI (`nexform-bench-production`), and also as `service.*` items in a `service` tab (not enabled by default; tick manually to run).
+- **Production tools**: `activate` / `erase-license` / `flash` / `identify` are `service.*` items in the `service` tab (not enabled by default; tick manually). Implementation lives in `items/_common/production/`.
 - **Run history**: filter the local ledger by date, item, script fragment and result; jump to the run directory.
 - **Upload**: local-first, retry with backoff, idempotent.
 - **Deployment check**: `--check` validates item manifests, SDK origins and writable directories.
@@ -40,7 +40,6 @@ nexform-bench --check          # deployment self-check only
 nexform-bench --mock           # local mock auth + real hardware
 nexform-bench --fake           # no hardware, local mock server
 nexform-bench-items            # list test items
-nexform-bench-production activate|erase-license|flash|identify
 pytest                         # framework, contract and end-to-end tests
 ```
 
@@ -140,7 +139,7 @@ logs/
 - **Real-hardware verification (2026-11-30)**: the seven arm items pass on the real arm (`Litearm1.12.3-7J`); end-effector and single-motor items are unverified because this station has no such hardware (disabled by default via `disabled_items`).
 - **Production port**: the IMU direction check, `arm.motor_zero` and the four `service.*` tools are covered offline and with the fake SDK, but have not been run on hardware yet.
 - **Standalone binary**: built and smoke-tested (`--check`, frozen listing/child/pyocd/identify) in CI, but not yet exercised against a real arm.
-- **Zeroing**: `arm.motor_zero` needs firmware ≥ 1.14.2 and writes motor flash (irreversible); it is disabled by default in `config/bench.yaml` so a normal run never includes it. Run it on its own with an operator holding the axis. The four production tools are available as a CLI and as `service.*` items in the `service` tab (not enabled by default).
+- **Zeroing**: `arm.motor_zero` needs firmware ≥ 1.14.2 and writes motor flash (irreversible); it is disabled by default in `config/bench.yaml` so a normal run never includes it. Run it on its own with an operator holding the axis. The four production tools are `service.*` items in the `service` tab (not enabled by default).
 - **Motor identity / parameter comparison**: `litegrip.can` `read_param` can cover it; `save_params` writes flash and is irreversible, so it is not automated.
 - **Criterion calibration**: `arm.repeat` `max_range_rad` and gripper `min_stroke_mm` are placeholders until measured on the real machine.
 - **Upload granularity**: one record per run; per-item records require registering a `testItem` on the server first.

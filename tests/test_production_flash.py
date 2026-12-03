@@ -14,7 +14,7 @@ SRC = REPO / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from nexform_bench.production import flash  # noqa: E402
+from _common.production import flash  # noqa: E402
 
 
 def test_check_firmware_file_accepts_bin_hex_elf(tmp_path):

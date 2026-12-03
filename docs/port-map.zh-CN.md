@@ -30,10 +30,10 @@
 | --- | --- | --- | --- |
 | `04_方向检查.py` | `items/arm/040_direction.py` + `items/_common/{imu,direction}.py` | ✅ | 编码器判据 + 可选 WT9011DCL IMU 轴判定；内置安装标定，`imu_calibrate` 可重标 |
 | `06_SDK自动标零.py` | `items/arm/090_motor_zero.py` | ✅ | 0x23 放宽、100 Hz MIT 寻位、q_zero、0x0C 写零、恢复限位、重新使能 |
-| `激活.py` | `src/nexform_bench/production/activate.py` | ✅ | 云端或本地凭据；回读 0x2F |
-| `擦除激活.py` | `src/nexform_bench/production/erase_license.py` + `dfu.py` | ✅ | DFU udev 预检、扇区 6 擦除（忙时长闸）、UID 核对后回读 |
-| `烧录固件.py` | `src/nexform_bench/production/flash.py` | ✅ | pyocd / DAPLink，`.bin/.hex/.elf`，使能预检 |
-| `机械臂参数辨识.py` | `src/nexform_bench/production/identify.py` | ✅ | SDK 握手、reset/enable、内置 `10_identify`、SN 模板校验 |
+| `激活.py` | `items/service/010_activate.py` + `items/_common/production/` | ✅ | 云端或本地凭据；回读 0x2F |
+| `擦除激活.py` | `items/service/020_erase_license.py` + `items/_common/production/dfu.py` | ✅ | DFU udev 预检、扇区 6 擦除（忙时长闸）、UID 核对后回读 |
+| `烧录固件.py` | `items/service/030_flash.py` + `items/_common/production/flash.py` | ✅ | pyocd / DAPLink，`.bin/.hex/.elf`，使能预检 |
+| `机械臂参数辨识.py` | `items/service/040_identify.py` + `items/_common/production/identify.py` | ✅ | SDK 握手、reset/enable、内置 `10_identify`、SN 模板校验 |
 
 四个服务操作同时以 `items/service/` 包装项暴露，界面里会出现 `service` Tab
 （默认未启用）。
@@ -42,7 +42,7 @@
 
 - 不依赖 `litearm-production-host`：激活客户端、DFU 引擎、udev 预检都在本仓重写。
 - 去掉 `/home/qql/...` 硬编码：SDK 路径来自 `config/hardware.yaml`，产线参数来自
-  `config/production.yaml`（已 gitignore），工具路径来自命令行或环境变量。
+  `config/production.yaml`（可选，已 gitignore）。
 - IMU 安装旋转保留在 `items/_common/imu.py` 作为内置值；外部覆盖走
   `imu.cal_file`。
 
@@ -67,8 +67,7 @@
   `arm.step_rad: 0.30`），想接近源脚本可设 0.5。`imu.enabled` 为 true 时，
   编码器与 IMU 两套判据都要通过。IMU 默认关闭（源脚本默认开启）；标定结束后回到标定前
   位形，不停在标定姿态。
-- **产线工具**：去掉源脚本的 `--host`；SDK 路径来自 `config/hardware.yaml`，
-  产线参数来自 `config/production.yaml`。辨识输出总是写不冲突的新文件，
-  不再交互询问覆盖。
+- **产线工具**：没有独立 CLI，四个操作都是 `service.*` 测试项。SDK 路径来自
+  `config/hardware.yaml`；辨识输出总是写不冲突的新文件，不再交互询问覆盖。
 - **急停**：源脚本的电机反馈判据已并入本项（锁存 / 尾部速度）；人工「无滑行」确认
   仍建议现场做。

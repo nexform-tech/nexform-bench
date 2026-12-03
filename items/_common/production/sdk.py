@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 from typing import List, Optional
 
-from ..maintenance import configured_port, ensure_sdk_paths
+from nexform_bench.maintenance import configured_port, ensure_sdk_paths
 
 CDC_VID = 0x1D50
 CDC_PID = 0x606F

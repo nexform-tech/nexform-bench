@@ -16,7 +16,7 @@ NexForm Bench 是 NexForm 产品体系的出厂测试台。操作员登录后勾
 - **故障监控**：压力测试运行中由测试项一侧采样机械臂状态，底部「故障」页实时显示哪根轴、原因与处置；故障出现时自动翻页，运行结束后保留最后一次快照。
 - **带 IMU 的方向检查**：`arm.direction` 保留编码器判据，并可接维特 WT9011DCL 末端 IMU 验证真实旋转轴；内置一套安装标定，换夹具后可重新标定。
 - **SDK 自动标零**：`arm.motor_zero` 移植产线贴挡标零流程（0x23 放宽、MIT 寻位、0x0C 写零），每轴写零前人工确认。
-- **产线工具**：`activate` / `erase-license` / `flash` / `identify` 收在一个 CLI（`nexform-bench-production`），同时也作为 `service` Tab 里的 4 个测试项出现（默认未启用，需手工勾选）。
+- **产线工具**：`activate` / `erase-license` / `flash` / `identify` 是 `service` Tab 里的 4 个测试项（默认未启用，需手工勾选）；实现放在 `items/_common/production/`。
 - **运行历史**：按日期、测试项、脚本片段、结果过滤本地台账，直接跳到运行目录。
 - **上传**：本地优先，断网重试、幂等；先落盘再上传。
 - **部署自检**：`--check` 检查测试项清单、SDK 来源、日志/队列目录可写性。
@@ -40,7 +40,6 @@ nexform-bench --check          # 只做部署自检
 nexform-bench --mock           # 本机占位认证 + 真实硬件（真机联调）
 nexform-bench --fake           # 不碰硬件，强制本机占位服务
 nexform-bench-items            # 命令行列出测试项
-nexform-bench-production activate|erase-license|flash|identify
 pytest                         # 框架、契约与端到端测试
 ```
 
@@ -138,7 +137,7 @@ logs/
 - **真机验证（2026-11-30）**：整臂 7 项已在真机（`Litearm1.12.3-7J`）通过；末端执行器与单电机项因本工位未接硬件，尚未验证（已用 `disabled_items` 默认禁用）。
 - **产线迁移**：IMU 方向检查、`arm.motor_zero` 与 4 个 `service.*` 工具只做了离线/假 SDK 验证，尚未上真机。
 - **独立二进制**：CI 里已构建并自检（`--check`、冻结 listing/child/pyocd/identify），但尚未接真机跑过。
-- **标零**：`arm.motor_zero` 要求固件 ≥ 1.14.2，且写电机 Flash 不可逆；已在 `config/bench.yaml` 默认禁用，常规测试不会带上它。必须单独跑并有人托住轴再确认。四个产线工具既有 CLI，也作为 `service` Tab 里的 `service.*` 测试项出现（默认未启用）。
+- **标零**：`arm.motor_zero` 要求固件 ≥ 1.14.2，且写电机 Flash 不可逆；已在 `config/bench.yaml` 默认禁用，常规测试不会带上它。必须单独跑并有人托住轴再确认。四个产线工具是 `service` Tab 里的 `service.*` 测试项（默认未启用）。
 - **电机身份 / 参数比对**：`litegrip.can` 的 `read_param` 可补；`save_params` 写 Flash 不可逆，不自动做。
 - **判据标定**：`arm.repeat` 的 `max_range_rad`、夹爪 `min_stroke_mm` 是占位值，须真机标定。
 - **上传粒度**：一次运行一条记录；若服务端要求每项一条，需要先注册 `testItem`。

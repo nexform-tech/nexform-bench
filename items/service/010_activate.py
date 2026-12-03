@@ -106,9 +106,9 @@ def run(ctx):
         ctx.info("fake：跳过激活")
         return ctx.pass_("fake 激活")
 
-    from nexform_bench.production import license as lic
-    from nexform_bench.production.precheck import ensure_disabled
-    from nexform_bench.production.sdk import import_litearm, resolve_port
+    from _common.production import license as lic
+    from _common.production.precheck import ensure_disabled
+    from _common.production.sdk import import_litearm, resolve_port
 
     steps = _Steps(ctx)
     try:

@@ -46,8 +46,9 @@ Expected: all tests pass and `--check` exits 0.
 - `config/bench.yaml`: title, station, model, server, upload retry, local mock.
 - `config/hardware.yaml`: SDK paths, serial port, CAN, gripper calibration, poses, motion amplitudes, IMU.
 - `config/criteria.yaml`: field criterion overrides.
-- `config/production.yaml`: activation service and contact, flash/identify tool
-  paths. Copy from `config/production.yaml.example`; the real file is gitignored.
+- `config/production.yaml` (optional): flash/identify tool defaults. Copy from
+  `config/production.yaml.example`; the real file is gitignored. Activation
+  settings live in `items/service/010_activate.py`.
 
 The three SDKs are vendored under `sdk/`; `sdk_paths` points there and `--check`
 asserts the imported copies. Set `NEXFORM_BENCH_SDK_PATHS` to develop against

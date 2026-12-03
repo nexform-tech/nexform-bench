@@ -21,9 +21,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import List, Optional
 
-from ..paths import is_frozen
+from nexform_bench.paths import is_frozen
 from .config import load_tool_config
-from .report import Context
 from .sdk import list_cdc_ports
 
 DEFAULT_FLASH_ADDR = 0x08000000
@@ -99,7 +98,7 @@ def find_pyocd(explicit: str = "") -> str:
     return str(local) if local.is_file() else ""
 
 
-def run_pyocd(ctx: Context, command: List[str], *, should_stop=None) -> tuple:
+def run_pyocd(ctx, command: List[str], *, should_stop=None) -> tuple:
     ctx.info("$ " + " ".join(command))
     try:
         proc = subprocess.Popen(
@@ -168,7 +167,7 @@ def wait_for_cdc(expected_port: str, before: set, timeout: float,
     return None
 
 
-def _check_enabled_best_effort(ctx: Context, litearm, port: str,
+def _check_enabled_best_effort(ctx, litearm, port: str,
                                disable: bool) -> bool:
     """烧录前尽力确认未使能；SWD 烧录不依赖应用运行。"""
     if not port:
@@ -218,7 +217,7 @@ def _check_enabled_best_effort(ctx: Context, litearm, port: str,
             pass
 
 
-def run(ctx: Context, *, firmware: str, target: str = "",
+def run(ctx, *, firmware: str, target: str = "",
         probe: str = "", frequency: str = "",
         connect: str = "", addr: str = "",
         pyocd_path: str = "", port: str = "", disable: bool = False,

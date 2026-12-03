@@ -44,8 +44,9 @@ PYTHONPATH=src python -m nexform_bench --check
 - `config/bench.yaml`：标题、台架号、型号、服务端、上传重试、占位服务、本工位禁用项（`disabled_items`，glob）。
 - `config/hardware.yaml`：SDK 路径、串口、CAN、夹爪标定、位姿、动作幅度、IMU。
 - `config/criteria.yaml`：现场判据覆盖。
-- `config/production.yaml`：激活服务与联系人、烧录/辨识工具路径。从
-  `config/production.yaml.example` 复制；真实文件已 gitignore。
+- `config/production.yaml`（可选）：烧录/辨识的工具默认值。从
+  `config/production.yaml.example` 复制；真实文件已 gitignore。激活信息写在
+  `items/service/010_activate.py` 顶部。
 
 三套 SDK 已内置在 `sdk/`，`sdk_paths` 指向那里，`--check` 会断言实际导入的
 副本。本地开发 SDK 时可用 `NEXFORM_BENCH_SDK_PATHS` 覆盖。

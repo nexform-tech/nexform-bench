@@ -9,7 +9,7 @@ from __future__ import annotations
 import importlib.util
 from pathlib import Path
 
-from nexform_bench.production.license import build_request, validate_contact
+from _common.production.license import build_request, validate_contact
 
 REPO = Path(__file__).resolve().parents[1]
 ITEM_PATH = REPO / "items" / "service" / "010_activate.py"
@@ -45,14 +45,14 @@ def test_build_request_works_without_any_config_file():
 def test_item_does_not_load_production_yaml():
     text = ITEM_PATH.read_text(encoding="utf-8")
     assert "load_production_config" not in text
-    assert "nexform_bench.production.config" not in text
+    assert "production.config" not in text
     module = _load_item()
     assert "config" not in module.ITEM["criteria"]
 
 
 def test_report_adapter_supports_enable_precheck():
     """bench 的 ItemContext 没有 step()，必须经 _Report 适配后再交给 precheck。"""
-    from nexform_bench.production.precheck import ensure_disabled
+    from _common.production.precheck import ensure_disabled
 
     module = _load_item()
 
