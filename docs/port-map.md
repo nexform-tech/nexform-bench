@@ -12,7 +12,7 @@ This document maps the production-host scripts (`上位机测试项脚本/产线
 | `02_回零.py` | `items/arm/020_home.py` | ✅ | SDK `home()`, per-axis deviation |
 | `03_软件急停与复位.py` | `items/arm/030_estop.py` | ✅ | E-stop during J1 motion; latch / tail speed / restore |
 | `04_方向检查.py` | `items/arm/040_direction.py` | ✅ upgraded | Per-joint jog + crosstalk; optional end-effector IMU axis check and install calibration |
-| `05_零重力拖拽漂移.py` | `items/arm/050_zero_g.py` | ✅ | Per pose: movej → zero gravity → hold 3 s → measure each joint change; poses in `zero_g_poses` |
+| `05_零重力拖拽漂移.py` | `items/arm/050_zero_g.py` | ✅ upgraded | Per pose: movej → zero gravity → hold 3 s → measure each joint change; auto-tunes per-joint compensation (60% start, ±10% per round, max 3) and rejects the arm if it still fails |
 | `06_关节满行程.py` | `items/arm/065_joint_range.py` | ✅ | Replays `assets/trajectories/joint_range/`; follow/overshoot/hold jitter |
 | `07_重复定位精度.py` | `items/arm/060_repeat.py` | ⚠ different metric | TCP spread instead of the dial-gauge readings |
 | `08_空载老化.py` | `items/arm/070_aging.py` | ✅ | Replays `traj_aging_all.csv`; temperature/faults; homes at the end |
@@ -50,7 +50,7 @@ full arm only, so the full-arm nine are delivered first.
 
 - **Repeatability**: the source uses dial-gauge readings; here it is the TCP spread
   with a 0.5 mm limit. A dial-gauge item can be added if that exact method is required.
-- **Zero gravity**: fixed poses (`zero_g_poses`): movej to each pose, enter zero gravity, hold 3 s, measure each joint change; no operator dragging.
+- **Zero gravity**: fixed poses (`zero_g_poses`): movej to each pose, enter zero gravity, hold 3 s, measure each joint change; no operator dragging. When a point fails, the item stops, finds the worst joint and the drift direction (up/down from the flange z), and tunes that joint's compensation by 10 points (60% start) for up to 3 rounds. If it still fails, the item fails with a return/rework verdict. The tuned value is RAM-only and restored afterwards.
 - **Direction**: the source jogs 30° by default; here 17.2° (`arm.step_rad:
   0.30` in `hardware.yaml`). Raise it to 0.5 for a 30° stroke. When
   `imu.enabled` is true, both the encoder and IMU criteria must pass. IMU is
