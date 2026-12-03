@@ -1,6 +1,11 @@
-# Release caller for a NexForm repository.
-# The central workflow owns versioning, tags, and GitHub Releases. This repository
-# owns build and publish jobs, if it ships anything.
+# Release pipeline: version, tag, GitHub release, then the built artifacts.
+#
+# The central workflow owns versioning (semantic-release): Conventional Commit
+# prefixes decide the next version, the tag and the GitHub release. This
+# repository owns the package build and attaches the artifacts to that release.
+#
+# This is an internal product: do NOT publish to PyPI. The source distribution
+# carries config/, items/, assets/ and server/ so the tagged tree stays runnable.
 name: Release
 
 on:
@@ -10,18 +15,55 @@ on:
       - master
 
 permissions:
-  contents: write
-  issues: write
-  pull-requests: write
+  contents: write # create the tag and the GitHub release
+  issues: write # comment on released issues
+  pull-requests: write # comment on released pull requests
 
 concurrency:
   group: release-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: false # never cancel a release mid-flight
 
 jobs:
+  # Versioning only: commit prefixes -> tag -> GitHub release.
   release:
     uses: nexform-tech/workflows/.github/workflows/release.yml@v1
-    # Uncomment to keep semantic-release's 1.0.0 first release instead of the
-    # bootstrapped 0.x line.
-    # with:
-    #   initial-version: ""
+
+  # Build the package at the released tag and attach it to the GitHub release.
+  # The version rewrite is workspace-only: semantic-release never commits the
+  # version back, so pyproject.toml and __init__.py are rewritten from the tag.
+  package:
+    needs: release
+    if: needs.release.outputs.new_tag != ''
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write # attach artifacts to the GitHub release
+    env:
+      VERSION: ${{ needs.release.outputs.new_tag }}
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set the release version
+        run: |
+          set -euo pipefail
+          V="${VERSION#v}"
+          sed -i "s/^version = .*/version = \"${V}\"/" pyproject.toml
+          sed -i "s/^__version__ = .*/__version__ = \"${V}\"/" src/nexform_bench/__init__.py
+          # A sed that matched nothing would silently build the old version.
+          grep -qx "version = \"${V}\"" pyproject.toml
+          grep -qx "__version__ = \"${V}\"" src/nexform_bench/__init__.py
+
+      - name: Build sdist and wheel
+        run: |
+          python -m pip install --upgrade build
+          python -m build
+
+      - name: Attach artifacts to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "$VERSION" dist/* --clobber

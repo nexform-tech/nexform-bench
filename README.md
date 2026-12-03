@@ -50,6 +50,14 @@ Without installing:
 PYTHONPATH=src python -m nexform_bench --fake     # account tester / litearm123
 ```
 
+## Release
+
+Merging Conventional Commits to `main` triggers semantic-release (tag + GitHub
+Release). A `package` job then builds the sdist and wheel and attaches them to
+the release. PRs build the package too, so broken packaging is caught before a
+tag exists. This is an internal product and is **not published to PyPI**. See
+[Release and packaging](docs/release.md).
+
 ## Adding a test item
 
 Place a `.py` under `items/` (or the field overlay `items_local/`):

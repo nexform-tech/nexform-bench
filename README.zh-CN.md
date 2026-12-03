@@ -50,6 +50,13 @@ pytest                         # 框架、契约与端到端测试
 PYTHONPATH=src python -m nexform_bench --fake     # 账号 tester / litearm123
 ```
 
+## 发布
+
+Conventional Commits 合入 `main` 后触发 semantic-release（打 tag、建 GitHub
+Release）；随后 `package` 作业构建 sdist 与 wheel 并挂到该 Release。PR 也会
+先构建一次包，坏掉的打包配置在产生 tag 之前就会被拦下。本仓库是内部产品，
+**不发布到 PyPI**。详见 [发布与打包](docs/release.zh-CN.md)。
+
 ## 新增测试项
 
 在 `items/`（或现场覆盖层 `items_local/`）下放一个 `.py`：
