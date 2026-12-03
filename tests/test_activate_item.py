@@ -48,3 +48,44 @@ def test_item_does_not_load_production_yaml():
     assert "nexform_bench.production.config" not in text
     module = _load_item()
     assert "config" not in module.ITEM["criteria"]
+
+
+def test_report_adapter_supports_enable_precheck():
+    """bench 的 ItemContext 没有 step()，必须经 _Report 适配后再交给 precheck。"""
+    from nexform_bench.production.precheck import ensure_disabled
+
+    module = _load_item()
+
+    class Ctx:
+        def __init__(self):
+            self.lines = []
+
+        def info(self, text):
+            self.lines.append(("info", text))
+
+        def ok(self, text):
+            self.lines.append(("ok", text))
+
+        def warn(self, text):
+            self.lines.append(("warn", text))
+
+        def error(self, text):
+            self.lines.append(("error", text))
+
+        def confirm(self, prompt, default=False):
+            return default
+
+    class State:
+        enabled = False
+
+    class Arm:
+        def get_state(self, refresh=False, timeout=1.0):
+            class Msg:
+                value = State()
+            return Msg()
+
+    ctx = Ctx()
+    steps = module._Steps(ctx)
+    assert ensure_disabled(module._Report(ctx, steps), Arm(),
+                           disable=False) is True
+    assert any(row["name"] == "使能预检" for row in steps.rows)

@@ -75,6 +75,32 @@ class _Steps:
         return {"steps": list(self.rows)}
 
 
+class _Report:
+    """``production.precheck`` 需要的 ``info/ok/warn/error/step/confirm`` 适配。"""
+
+    def __init__(self, ctx, steps: _Steps):
+        self.ctx = ctx
+        self.steps = steps
+
+    def info(self, text: str) -> None:
+        self.ctx.info(str(text))
+
+    def ok(self, text: str) -> None:
+        self.ctx.ok(str(text))
+
+    def warn(self, text: str) -> None:
+        self.ctx.warn(str(text))
+
+    def error(self, text: str) -> None:
+        self.ctx.error(str(text))
+
+    def step(self, name: str, ok: bool, detail: str = "") -> bool:
+        return self.steps.step(name, ok, detail)
+
+    def confirm(self, prompt: str, default: bool = False) -> bool:
+        return self.ctx.confirm(str(prompt), default=bool(default))
+
+
 def run(ctx):
     if ctx.fake:
         ctx.info("fake：跳过激活")
@@ -163,7 +189,7 @@ def run(ctx):
                 credential["cust_id"], credential["issued"]))
             source_desc = "云端 {}".format(base_url)
 
-        if not ensure_disabled(ctx, arm,
+        if not ensure_disabled(_Report(ctx, steps), arm,
                                disable=bool(ctx.criteria("disable", False))):
             return ctx.fail("使能预检未通过，拒绝写激活", data=steps.data())
 
