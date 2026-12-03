@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import fnmatch
+import importlib
 import io
 import os
 import sys
@@ -55,7 +56,9 @@ def _sdk_report(cfg) -> bool:
                                ("litegrip", "litegrip"),
                                ("litegrip.can", "litegrip.can")):
         try:
-            module = __import__(module_name, fromlist=["*"])
+            # import_module 不会展开 __all__；`fromlist=["*"]` 会触发 litegrip
+            # 的 zenoh 可选导出，导致没装 zenoh 的机器自检失败。
+            module = importlib.import_module(module_name)
             hw.verify_origin(module, label)
             print(f"  - {label}: {module.__file__}")
         except Exception as exc:                 # noqa: BLE001

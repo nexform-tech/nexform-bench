@@ -1,0 +1,132 @@
+# -*- mode: python ; coding: utf-8 -*-
+"""PyInstaller 配置：NexForm Bench 独立二进制（onefile）。
+
+由 `packaging/build.py` 调用；版本/产物命名都在那个脚本里。
+
+产物布局（onefile，运行期解包到 `sys._MEIPASS`）：
+
+  _MEIPASS/config/...        配置（不含 production.yaml 真实联系人）
+  _MEIPASS/items/...         测试项与 _common
+  _MEIPASS/assets/...        轨迹
+  _MEIPASS/sdk/...           内置的 litearm / litegrip / linkerbot 源码
+  _MEIPASS/server/users.json mock 账号表
+  _MEIPASS/docs/...          文档
+
+运行期写入（logs/var）落在 exe 旁，由 `nexform_bench.paths` 决定。
+"""
+import sys
+from pathlib import Path
+
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules
+
+ROOT = Path(SPECPATH).resolve().parent  # 仓库根（spec 在 packaging/）
+SRC = ROOT / "src"
+sys.path.insert(0, str(SRC))
+
+APP_NAME = "nexform-bench"
+_SKIP_DIRS = {"__pycache__", ".git", ".pytest_cache", "logs", "var",
+              "dist", "build", "node_modules"}
+
+
+def _tree(src: Path, dst: str, *, skip_names=()):
+    """逐文件收集目录，跳过缓存与运行期产物。"""
+    out = []
+    if not src.is_dir():
+        return out
+    for path in sorted(src.rglob("*")):
+        if path.is_dir():
+            continue
+        rel = path.relative_to(src)
+        if any(part in _SKIP_DIRS for part in rel.parts):
+            continue
+        if path.name in skip_names:
+            continue
+        if path.suffix in (".pyc", ".pyo"):
+            continue
+        out.append((str(path), str(Path(dst) / rel.parent).replace("\\", "/")))
+    return out
+
+
+datas = []
+datas += _tree(ROOT / "items", "items")
+datas += _tree(ROOT / "assets", "assets")
+datas += _tree(ROOT / "sdk", "sdk")
+datas += _tree(ROOT / "vendor", "vendor")
+datas += _tree(ROOT / "docs", "docs")
+datas.append((str(ROOT / "server" / "users.json"), "server"))
+for name in ("bench.yaml", "hardware.yaml", "criteria.yaml",
+             "production.yaml.example"):
+    path = ROOT / "config" / name
+    if path.is_file():
+        datas.append((str(path), "config"))
+for name in ("README.md", "README.zh-CN.md"):
+    path = ROOT / name
+    if path.is_file():
+        datas.append((str(path), "."))
+
+hiddenimports = ["yaml", "numpy"]
+for package in ("serial", "usb", "can"):
+    hiddenimports += collect_submodules(package)
+hiddenimports += collect_submodules("nexform_bench.production")
+for package in ("pyocd", "cmsis_pack_manager", "pylink", "intelhex",
+                "elftools", "libusb_package"):
+    try:
+        hiddenimports += collect_submodules(package)
+        datas += collect_data_files(package)
+    except Exception:                            # noqa: BLE001 —— 可选依赖
+        pass
+
+excludes = [
+    "tkinter",
+    "matplotlib",
+    "scipy",
+    "pydantic",
+    "openpyxl",
+    "pytest",
+    "IPython",
+    "PyQt5.QtWebEngineWidgets",
+    "PyQt5.QtWebEngineCore",
+    "PyQt5.QtWebChannel",
+    "PyQt5.QtMultimedia",
+    "PyQt5.QtMultimediaWidgets",
+    "PyQt5.QtBluetooth",
+    "PyQt5.QtNfc",
+    "PyQt5.QtLocation",
+    "PyQt5.QtPositioning",
+    "PyQt5.QtSerialPort",
+    "PyQt5.QtSql",
+    "PyQt5.QtTest",
+    "PyQt5.QtXmlPatterns",
+]
+
+binaries = []
+_identify = ROOT / "vendor" / "identify" / "10_identify"
+if _identify.is_file():
+    binaries.append((str(_identify), "vendor/identify"))
+
+a = Analysis(
+    [str(ROOT / "packaging" / "launcher.py")],
+    pathex=[str(SRC)],
+    binaries=binaries,
+    datas=datas,
+    hiddenimports=hiddenimports,
+    hookspath=[],
+    hooksconfig={},
+    runtime_hooks=[str(Path(SPECPATH) / "rthook.py")],
+    excludes=excludes,
+    noarchive=False,
+)
+pyz = PYZ(a.pure)
+
+exe = EXE(
+    pyz,
+    a.scripts,
+    a.binaries,
+    a.datas,
+    [],
+    name=APP_NAME,
+    debug=False,
+    strip=False,
+    upx=False,
+    console=True,
+)

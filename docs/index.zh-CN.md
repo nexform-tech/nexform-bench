@@ -15,6 +15,7 @@
 
 - [编写测试项](item-authoring.zh-CN.md)：一项一个 `.py`，`ITEM` 清单、`ctx` API、判据、硬件会话、调试方法。
 - [产线工具](production-tools.zh-CN.md)：激活、擦除激活、烧录固件、参数辨识。
+- [发布与打包](release.zh-CN.md)：tag、GitHub Release 与 sdist/wheel 构建。
 - 运行测试：登录 → 勾选 → 调顺序 → 开始；运行历史可按日期/测试项/脚本过滤。
 
 ## 参考

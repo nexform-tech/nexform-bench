@@ -67,10 +67,10 @@ PYTHONPATH=src python -m nexform_bench.production activate
 
 ## identify
 
-运行 litearm-cpp 参数辨识。
+运行参数辨识。
 
-- 在 `--bin-dir`、环境变量或默认仓库搜索路径里找 `10_identify` 与
-  `litearm-cpp`。
+- 固件握手、reset、enable 走 `litearm-python` SDK；只需要 `10_identify`
+  一个外部可执行文件。它已随仓放在 `vendor/identify/`，可用 `--bin-dir` 覆盖。
 - 只支持 7J 机械臂（`firmware: LitearmX.Y.Z-7J | n = 7`）。
 - reset + enable 后跑傅里叶激励；reset 可能短暂失去保持力矩，请托住机械臂、
   清空工作区。
@@ -97,4 +97,4 @@ PYTHONPATH=src python -m nexform_bench.production activate
 | IMU 方向检查 | `pip install -e ".[imu]"` | numpy |
 | 擦除激活 | `pip install -e ".[production]"` | pyusb + libusb-package |
 | 烧录固件 | 另行安装 `pyocd` | 外部 CLI |
-| 参数辨识 | 构建 litearm-cpp | 外部二进制 |
+| 参数辨识 | 内置 `vendor/identify/10_identify` | 不需要 C++ 构建 |

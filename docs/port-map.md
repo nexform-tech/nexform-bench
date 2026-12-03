@@ -33,7 +33,7 @@ The two that test the arm became items, the four service operations became one C
 | `激活.py` | `src/nexform_bench/production/activate.py` | ✅ | Cloud or local credential; reads back 0x2F |
 | `擦除激活.py` | `src/nexform_bench/production/erase_license.py` + `dfu.py` | ✅ | DFU udev preflight, sector 6 erase with busy-time guard, UID-checked read-back |
 | `烧录固件.py` | `src/nexform_bench/production/flash.py` | ✅ | pyocd / DAPLink, `.bin/.hex/.elf`, enable precheck |
-| `机械臂参数辨识.py` | `src/nexform_bench/production/identify.py` | ✅ | litearm-cpp handshake, reset/enable, `10_identify`, SN template validation |
+| `机械臂参数辨识.py` | `src/nexform_bench/production/identify.py` | ✅ | SDK handshake, reset/enable, bundled `10_identify`, SN template validation |
 
 The four service operations are also exposed as `items/service/` wrappers, so
 they appear in the host's `service` tab (not enabled by default).

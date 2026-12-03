@@ -50,6 +50,30 @@ Without installing:
 PYTHONPATH=src python -m nexform_bench --fake     # account tester / litearm123
 ```
 
+## Standalone binary
+
+Download `nexform-bench-<version>-linux-amd64` from the GitHub Release, make it
+executable and run it. It bundles Python, Qt, the SDKs, the item scripts and the
+identification/pyocd tools, so **no Python installation is required**.
+
+```bash
+chmod +x nexform-bench-0.1.0-linux-amd64
+./nexform-bench-0.1.0-linux-amd64 --fake    # offline demo
+```
+
+Logs and `var/` are written next to the executable (falling back to
+`~/.local/share/nexform-bench` if that directory is read-only). Linux x86_64
+with glibc, X11 and the usual udev/CAN permissions is still required.
+
+## Release
+
+Merging Conventional Commits to `main` triggers semantic-release (tag + GitHub
+Release). A `package` job builds the sdist and wheel, and a `binary` job builds a
+**self-contained Linux executable** (Python, Qt, SDKs, items, pyocd and
+`10_identify` bundled). PRs build the package and the binary too, so broken
+packaging is caught before a tag exists. This is an internal product and is
+**not published to PyPI**. See [Release and packaging](docs/release.md).
+
 ## Adding a test item
 
 Place a `.py` under `items/` (or the field overlay `items_local/`):
@@ -88,9 +112,11 @@ See [Authoring test items](docs/item-authoring.md) for the full contract.
 
 Hardware parameters live in `config/hardware.yaml`; criterion overrides in `config/criteria.yaml`; items this station does not support are disabled by `disabled_items` (glob) in `config/bench.yaml`, while `items_allow` marks everything else as not enabled. Both still show in the list, grouped by script directory.
 
-⚠ This machine has two repositories named `litegrip`; a bare `import` resolves to the old one.
-`sdk_paths` pins the canonical repositories, and the shared layer asserts that the imported
-`__file__` is under one of them. Each item's run log records the SDK origin.
+The three hardware SDKs are vendored under `sdk/`; `sdk_paths` points there,
+so a source checkout and the standalone binary run the same code. The shared
+layer asserts that the imported `__file__` is under one of those directories,
+and each item's run log records the SDK origin. `NEXFORM_BENCH_SDK_PATHS` can
+override for local SDK development.
 
 ## Log layout
 
@@ -112,6 +138,7 @@ logs/
 
 - **Real-hardware verification (2026-11-30)**: the seven arm items pass on the real arm (`Litearm1.12.3-7J`); end-effector and single-motor items are unverified because this station has no such hardware (disabled by default via `disabled_items`).
 - **Production port**: the IMU direction check, `arm.motor_zero` and the four `service.*` tools are covered offline and with the fake SDK, but have not been run on hardware yet.
+- **Standalone binary**: built and smoke-tested (`--check`, frozen listing/child/pyocd/identify) in CI, but not yet exercised against a real arm.
 - **Zeroing**: `arm.motor_zero` needs firmware ≥ 1.14.2 and writes motor flash (irreversible); it is disabled by default in `config/bench.yaml` so a normal run never includes it. Run it on its own with an operator holding the axis. The four production tools are available as a CLI and as `service.*` items in the `service` tab (not enabled by default).
 - **Motor identity / parameter comparison**: `litegrip.can` `read_param` can cover it; `save_params` writes flash and is irreversible, so it is not automated.
 - **Criterion calibration**: `arm.repeat` `max_range_rad` and gripper `min_stroke_mm` are placeholders until measured on the real machine.

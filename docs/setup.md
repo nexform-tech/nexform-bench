@@ -9,7 +9,8 @@ This guide explains how to install, verify and run NexForm Bench.
 - Python 3.10 or newer (CI uses 3.12).
 - Git.
 - A desktop session to run the PyQt5 host; tests and test items are headless.
-- For real hardware: `litearm-python`, `litegrip-python` and the LinkerHand SDK.
+- For real hardware: the three SDKs are vendored under `sdk/`; no separate
+  install is needed.
 - Optional: `numpy` for the IMU direction check (`.[imu]`), `pyusb` +
   `libusb-package` for license erase (`.[production]`), and `pyocd` for
   firmware flashing.
@@ -48,7 +49,9 @@ Expected: all tests pass and `--check` exits 0.
 - `config/production.yaml`: activation service and contact, flash/identify tool
   paths. Copy from `config/production.yaml.example`; the real file is gitignored.
 
-When the machine has two repositories named `litegrip`, pin the canonical one in `sdk_paths`; `--check` catches the wrong copy.
+The three SDKs are vendored under `sdk/`; `sdk_paths` points there and `--check`
+asserts the imported copies. Set `NEXFORM_BENCH_SDK_PATHS` to develop against
+local SDK checkouts.
 
 ## 4. Run
 
@@ -87,10 +90,11 @@ holding the axis. Production service commands are documented in
 
 Use Python 3.12 and a clean virtual environment; PyQt5 5.15.11 ships wheels for supported CPython versions.
 
-### The wrong litegrip is imported
+### The wrong SDK is imported
 
-`--check` shows the actual path. Add the canonical repository to `sdk_paths` in
-`config/hardware.yaml`, or set `NEXFORM_BENCH_SDK_PATHS` for the session.
+`--check` shows the actual path and fails when it is outside `sdk_paths`. Point
+`NEXFORM_BENCH_SDK_PATHS` at the intended source for the session, or update
+`config/hardware.yaml`.
 
 ### "Cannot connect to server" at startup
 

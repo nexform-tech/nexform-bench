@@ -38,7 +38,7 @@ flash:
   addr: "0x08000000"
 
 identify:
-  # 10_identify 与 litearm-cpp 所在目录；留空 = 自动搜索。
+  # 10_identify 所在目录；留空 = vendor/identify 或自动搜索。
   bin_dir: ""
-  # litearm-ident-gui 仓库根；留空 = 自动搜索。
+  # SN 模板/激励系数搜索根；留空 = 自动搜索。
   repo: ""

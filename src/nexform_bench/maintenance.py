@@ -19,7 +19,9 @@ from pathlib import Path
 
 import yaml
 
-ROOT = Path(__file__).resolve().parents[2]
+from .paths import data_root
+
+ROOT = data_root()
 HW_CONFIG = ROOT / "config" / "hardware.yaml"
 
 ACTIONS = {

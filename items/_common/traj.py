@@ -12,7 +12,11 @@ import time
 from pathlib import Path
 from typing import List, Optional, Tuple
 
-ROOT = Path(__file__).resolve().parents[2]
+try:
+    from nexform_bench.paths import data_root
+    ROOT = data_root()
+except Exception:                      # noqa: BLE001
+    ROOT = Path(__file__).resolve().parents[2]
 TRAJ_ROOT = ROOT / "assets" / "trajectories"
 
 

@@ -80,10 +80,11 @@ DFU.
 
 ## identify
 
-Runs the litearm-cpp parameter identification.
+Runs the parameter identification.
 
-- Finds `10_identify` and `litearm-cpp` under `--bin-dir`, the environment, or
-  the default repository search paths.
+- Uses the `litearm-python` SDK for the firmware handshake, reset and enable;
+  only `10_identify` is needed as an external executable. It is bundled under
+  `vendor/identify/` and can be overridden with `--bin-dir`.
 - Requires a 7J arm (`firmware: LitearmX.Y.Z-7J | n = 7`).
 - Resets and enables the arm, then runs the Fourier excitation; reset may
   briefly lose holding torque, so support the arm and keep the area clear.
@@ -114,4 +115,4 @@ Two arm tests are items, not CLI commands:
 | IMU direction check | `pip install -e ".[imu]"` | numpy |
 | License erase | `pip install -e ".[production]"` | pyusb + libusb-package |
 | Firmware flash | install `pyocd` separately | external CLI |
-| Identification | build litearm-cpp | external binaries |
+| Identification | bundled `vendor/identify/10_identify` | no C++ build needed |

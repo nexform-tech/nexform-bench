@@ -3,16 +3,15 @@
 
 流程：
 
-    串口枚举/选择 → litearm-cpp ``fw`` 固件握手（校验 7J）→ reset → enable
-    → ``10_identify --go``（傅里叶激励）→ 定位并导出 ``SN_*.yaml``
+    串口枚举/选择 → litearm SDK 固件握手（校验 7J）→ reset → enable
+    → 内置 ``10_identify --go``（傅里叶激励）→ 定位并导出 ``SN_*.yaml``
 
-判据：握手成功要求退出码 0 且输出
-``firmware: LitearmX.Y.Z-7J | n = 7``；辨识成功要求 ``10_identify`` 退出码 0
-且输出目录里出现 ``SN_*.yaml``。
+判据：握手成功要求 ``firmware: LitearmX.Y.Z-7J | n = 7``；辨识成功要求
+``10_identify`` 退出码 0 且输出目录里出现 ``SN_*.yaml``。
 
-依赖已构建的 litearm-cpp 工具（``scripts/build_sdk.py``，产物 ``10_identify``
-与 ``litearm-cpp``）；可用 ``--bin-dir`` / ``NEXFORM_BENCH_IDENT_BIN_DIR`` /
-``config/production.yaml`` 的 ``identify.bin_dir`` 指定。
+``10_identify`` 已随仓放在 ``vendor/identify/``；可用 ``--bin-dir`` /
+``NEXFORM_BENCH_IDENT_BIN_DIR`` / ``config/production.yaml`` 的
+``identify.bin_dir`` 覆盖。
 
 安全：辨识期间机械臂按傅里叶轨迹运动。reset 可能短暂失去保持力矩；请托住
 机械臂、清空工作区并确认急停可用。
@@ -32,19 +31,17 @@ from datetime import datetime
 from pathlib import Path
 from typing import Iterable, List, Optional
 
+from ..paths import data_root
 from .config import load_tool_config
 from .report import Context
 
 LITEARM_VID = 0x1D50
 LITEARM_PID = 0x606F
 IDENTIFY_EXE = "10_identify"
-CLI_EXE = "litearm-cpp"
 
 DEFAULT_CYCLES = 3
 MIN_CYCLES = 3
 MAX_CYCLES = 99
-PROBE_TIMEOUT_S = 12.0
-PREPARE_TIMEOUT_S = 20.0
 TERMINATE_GRACE_S = 3.0
 RESULT_GLOB = "SN_*.yaml"
 DEFAULT_OUTPUT_DIRNAME = "ident_result"
@@ -142,19 +139,13 @@ def choose_port(ports: List[SerialPort], requested: str = "",
 class Toolchain:
     bin_dir: Optional[Path]
     identify: Optional[Path]
-    cli: Optional[Path]
 
     @property
     def usable(self) -> bool:
-        return self.identify is not None and self.cli is not None
+        return self.identify is not None
 
     def missing_summary(self) -> str:
-        missing = []
-        if self.identify is None:
-            missing.append(IDENTIFY_EXE)
-        if self.cli is None:
-            missing.append(CLI_EXE)
-        return "、".join(missing)
+        return "" if self.identify is not None else IDENTIFY_EXE
 
 
 def _exe_name(base: str) -> str:
@@ -183,6 +174,8 @@ def _repo_roots(repo: Optional[Path]) -> List[Path]:
 
 
 def _candidate_bin_dirs(preferred: str, repo: Optional[Path]) -> Iterable[Path]:
+    # 随包内置的工具优先；源码运行与冻结包用同一份。
+    yield data_root() / "vendor" / "identify"
     if preferred:
         root = Path(preferred).expanduser()
         yield root
@@ -212,7 +205,6 @@ def _find_in_dir(directory: Path, base: str) -> Optional[Path]:
 def discover_tools(preferred: str = "", repo: Optional[Path] = None) -> Toolchain:
     searched = set()
     found_identify = None
-    found_cli = None
     found_dir = None
     for directory in _candidate_bin_dirs(preferred, repo):
         try:
@@ -223,27 +215,16 @@ def discover_tools(preferred: str = "", repo: Optional[Path] = None) -> Toolchai
             continue
         searched.add(directory)
         identify = _find_in_dir(directory, IDENTIFY_EXE)
-        cli = _find_in_dir(directory, CLI_EXE)
-        if identify is not None and found_identify is None:
+        if identify is not None:
             found_identify = identify
             found_dir = directory
-        if cli is not None and found_cli is None:
-            found_cli = cli
-            if found_dir is None:
-                found_dir = directory
-        if found_identify is not None and found_cli is not None:
             break
     if found_identify is None:
         path = shutil.which(IDENTIFY_EXE)
         if path:
             found_identify = Path(path)
-            found_dir = found_dir or found_identify.parent
-    if found_cli is None:
-        path = shutil.which(CLI_EXE)
-        if path:
-            found_cli = Path(path)
-            found_dir = found_dir or found_cli.parent
-    return Toolchain(found_dir, found_identify, found_cli)
+            found_dir = found_identify.parent
+    return Toolchain(found_dir, found_identify)
 
 
 def find_repo_asset(bin_dir: Optional[Path], repo: Optional[Path],
@@ -313,48 +294,46 @@ def parse_probe_output(stdout: str, returncode: int,
                        "不是 litearm-stm32（未返回 Litearm 固件版本）")
 
 
-def run_capture(command: List[str], *, timeout: float,
-                cwd: Optional[Path] = None) -> tuple:
+def _connect_arm(port: str):
+    from .sdk import import_litearm
+
+    return import_litearm().Arm(port=port).connect()
+
+
+def probe_device(ctx: Context, port: str) -> ProbeResult:
+    """用 litearm SDK 握手，不再依赖 litearm-cpp 命令行。"""
+    arm = None
     try:
-        completed = subprocess.run(
-            command, cwd=str(cwd) if cwd else None,
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            text=True, encoding="utf-8", errors="replace", timeout=timeout)
-        return completed.returncode, completed.stdout or ""
-    except subprocess.TimeoutExpired as exc:
-        output = exc.stdout or ""
-        if isinstance(output, bytes):
-            output = output.decode("utf-8", "replace")
-        return 124, output
-    except FileNotFoundError as exc:
-        return 127, str(exc)
-    except OSError as exc:
-        return 126, str(exc)
+        arm = _connect_arm(port)
+        firmware = str(getattr(arm, "firmware", "") or "")
+        joints = int(getattr(arm, "n", 0) or 0)
+    except Exception as exc:                     # noqa: BLE001
+        return ProbeResult(False, "", None, f"握手失败：{exc}")
+    finally:
+        if arm is not None:
+            try:
+                arm.close()
+            except Exception:                    # noqa: BLE001
+                pass
+    ctx.info(f"固件握手：{firmware}，{joints} 关节")
+    return parse_probe_output(f"firmware: {firmware} | n = {joints}", 0)
 
 
-def probe_device(ctx: Context, cli: Path, port: str) -> ProbeResult:
-    command = [str(cli), "--port", port, "fw"]
-    ctx.info("$ " + " ".join(command))
-    code, output = run_capture(command, timeout=PROBE_TIMEOUT_S, cwd=cli.parent)
-    if output:
-        ctx.info(output.rstrip())
-    if code == 124:
-        return ProbeResult(False, "", None, "检测超时（设备无响应）")
-    return parse_probe_output(output, code, "")
-
-
-def run_prepare(ctx: Context, cli: Path, port: str, action: str) -> tuple:
+def run_prepare(ctx: Context, port: str, action: str) -> tuple:
     label = "复位" if action == "reset" else "使能"
-    command = [str(cli), "--port", port, action]
-    ctx.info("$ " + " ".join(command))
-    code, output = run_capture(command, timeout=PREPARE_TIMEOUT_S, cwd=cli.parent)
-    if output:
-        ctx.info(output.rstrip())
-    if code == 0:
+    arm = None
+    try:
+        arm = _connect_arm(port)
+        getattr(arm, action)()
         return True, f"{label}完成"
-    if code == 124:
-        return False, f"{label}超时（设备无响应）"
-    return False, f"{label}失败（退出码 {code}）"
+    except Exception as exc:                     # noqa: BLE001
+        return False, f"{label}失败：{exc}"
+    finally:
+        if arm is not None:
+            try:
+                arm.close()
+            except Exception:                    # noqa: BLE001
+                pass
 
 
 # ── SN 模板与导出 ───────────────────────────────────────────────────────────
@@ -513,11 +492,11 @@ def run(ctx: Context, *, port: str = "", cycles: int = DEFAULT_CYCLES,
     tools = discover_tools(bin_dir, repo_path)
     if not tools.usable:
         ctx.step("工具", False, f"未找到 {tools.missing_summary()}")
-        ctx.info("请先构建 litearm-cpp：python3 scripts/build_sdk.py，"
-                 "或用 --bin-dir 指定含 10_identify 与 litearm-cpp 的目录")
+        ctx.info("请把 10_identify 放到 vendor/identify/，"
+                 "或用 --bin-dir 指定其所在目录")
         return {"ok": False, "detail": f"未找到 {tools.missing_summary()}",
                 "data": {}}
-    ctx.step("工具", True, f"10_identify={tools.identify}，litearm-cpp={tools.cli}")
+    ctx.step("工具", True, f"10_identify={tools.identify}")
 
     ports = list_serial_ports()
     selected = choose_port(ports, port, interactive=True)
@@ -526,7 +505,7 @@ def run(ctx: Context, *, port: str = "", cycles: int = DEFAULT_CYCLES,
         return {"ok": False, "detail": "未选择串口", "data": {}}
     ctx.step("串口", True, selected)
 
-    probe = probe_device(ctx, tools.cli, selected)
+    probe = probe_device(ctx, selected)
     if not probe.is_litearm:
         ctx.step("固件握手", False, probe.detail)
         return {"ok": False, "detail": probe.detail, "data": {}}
@@ -583,13 +562,13 @@ def run(ctx: Context, *, port: str = "", cycles: int = DEFAULT_CYCLES,
 
     temp_dir: Optional[Path] = None
     try:
-        ok, message = run_prepare(ctx, tools.cli, selected, "reset")
+        ok, message = run_prepare(ctx, selected, "reset")
         if not ok:
             ctx.step("复位", False, message)
             return {"ok": False, "detail": message, "data": {}}
         ctx.step("复位", True, message)
 
-        ok, message = run_prepare(ctx, tools.cli, selected, "enable")
+        ok, message = run_prepare(ctx, selected, "enable")
         if not ok:
             ctx.step("使能", False, message)
             return {"ok": False, "detail": message, "data": {}}

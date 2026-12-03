@@ -8,6 +8,8 @@ venv/
 dist/
 build/
 *.egg-info/
+packaging/dist/
+packaging/build/
 logs/
 reports/
 var/

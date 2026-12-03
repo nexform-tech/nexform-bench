@@ -57,7 +57,9 @@ def _write_run_meta(path: Path, run_id: str, args, discovery, ids, criteria) -> 
 
     from .. import __version__
 
-    root = Path(__file__).resolve().parents[3]
+    from ..paths import data_root
+
+    root = data_root()
     meta = {
         "schema": "nexform.bench.run_meta.v1",
         "run_id": run_id,

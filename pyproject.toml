@@ -26,7 +26,7 @@ imu = ["numpy>=1.23"]
 production = ["pyusb>=1.2", "libusb-package>=1.0"]
 
 [project.scripts]
-nexform-bench = "nexform_bench.app.main:main"
+nexform-bench = "nexform_bench.entry:main"
 nexform-bench-items = "nexform_bench.runner.listing:main"
 nexform-bench-run = "nexform_bench.runner.child:main"
 nexform-bench-maintenance = "nexform_bench.maintenance:main"
