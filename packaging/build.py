@@ -31,6 +31,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SPEC = Path(__file__).with_name("nexform-bench.spec")
 DIST = ROOT / "packaging" / "dist"
 WORK = ROOT / "packaging" / "build"
+SDK_CACHE = ROOT / "packaging" / "sdk-cache"
 APP_NAME = "nexform-bench"
 
 
@@ -56,16 +57,43 @@ def resolve_version(explicit: str = "") -> str:
         return "0.0.0+dev"
 
 
+def prepare_sdks() -> dict:
+    """每次构建都从 GitHub 拉取 litearm / litegrip 最新源码。
+
+    `NEXFORM_BENCH_SKIP_SDK_FETCH=1` 时退回仓内快照（离线构建）。
+    """
+    if os.environ.get("NEXFORM_BENCH_SKIP_SDK_FETCH", "").strip() in (
+            "1", "true", "yes", "on"):
+        print("WARN: 跳过 SDK 拉取，使用仓内快照")
+        return {}
+    from fetch_sdks import fetch_latest
+
+    versions = fetch_latest(SDK_CACHE)
+    os.environ["NEXFORM_BENCH_SDK_LITEARM"] = str(
+        SDK_CACHE / "litearm-python" / "src" / "litearm")
+    os.environ["NEXFORM_BENCH_SDK_LITEGRIP"] = str(
+        SDK_CACHE / "litegrip-python" / "src" / "litegrip")
+    os.environ["NEXFORM_BENCH_SDK_VERSIONS"] = str(
+        SDK_CACHE / "sdk_versions.json")
+    return versions
+
+
 def check_inputs() -> None:
     try:
         import PyInstaller  # noqa: F401
     except Exception as exc:                     # noqa: BLE001
         raise SystemExit(
             "缺少 PyInstaller：先运行 `python -m pip install pyinstaller`") from exc
-    for name in ("litearm-python", "litegrip-python", "linkerbot-python-sdk"):
-        path = ROOT / "sdk" / name / "src"
+    for env_name, name, package in (
+            ("NEXFORM_BENCH_SDK_LITEARM", "litearm-python", "litearm"),
+            ("NEXFORM_BENCH_SDK_LITEGRIP", "litegrip-python", "litegrip")):
+        path = Path(os.environ.get(env_name)
+                    or ROOT / "sdk" / name / "src" / package)
         if not path.is_dir():
-            raise SystemExit(f"缺少内置 SDK：{path}")
+            raise SystemExit(f"缺少 SDK：{path}")
+    linker = ROOT / "sdk" / "linkerbot-python-sdk" / "src"
+    if not linker.is_dir():
+        raise SystemExit(f"缺少内置灵巧手 SDK：{linker}")
     identify = ROOT / "vendor" / "identify" / "10_identify"
     if not identify.is_file():
         raise SystemExit(f"缺少参数辨识工具：{identify}")
@@ -121,10 +149,14 @@ def main() -> int:
     ap.add_argument("--no-smoke", action="store_true", help="构建后不跑 --check")
     args = ap.parse_args()
 
+    versions = prepare_sdks()
     check_inputs()
     version = resolve_version(args.version)
     tag = platform_tag()
     print(f"version: {version}   platform: {tag}")
+    if versions:
+        for name, info in versions.get("repos", {}).items():
+            print(f"  sdk {name}: {info.get('commit', '')[:8]}")
 
     DIST.mkdir(parents=True, exist_ok=True)
     exe = run_pyinstaller()

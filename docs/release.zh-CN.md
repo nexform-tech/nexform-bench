@@ -40,6 +40,13 @@ GitHub Release 会挂三组文件：
   目标机不需要 Python 环境，只依赖 Linux 基础系统库。日志与 `var/` 写在
   exe 旁；目录不可写时回退到 `~/.local/share/nexform-bench`。
 
+每次构建二进制前，都会从 GitHub 拉取 `litearm-python` 与 `litegrip-python`
+默认分支的最新源码；解析出的 commit SHA 会写进包内的
+`sdk/sdk_versions.json` 并打印在构建日志里。灵巧手 SDK
+（`linkerbot-python-sdk`）暂时固定在仓内快照。离线构建可设
+`NEXFORM_BENCH_SKIP_SDK_FETCH=1` 使用源码树快照；
+`python packaging/fetch_sdks.py --update-vendor` 可刷新快照。
+
 ## PyPI
 
 本仓库是内部产品，**不发布到 PyPI**：公开包会暴露内部测试台逻辑，还需要单独

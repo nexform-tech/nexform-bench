@@ -7,6 +7,7 @@ import uuid
 from pathlib import Path
 
 from nexform_bench.config import load_config
+from nexform_bench.ledger import store
 from nexform_bench.mock_auth_server import MockAuthServer
 from nexform_bench.server.client import ServerClient
 from nexform_bench.server.outbox import Outbox, STATUS_PENDING, STATUS_PERMANENT
@@ -100,18 +101,49 @@ def test_success_removes_entry_and_payload(tmp_path):
             "ended_at": "2026-11-29T10:00:01+08:00",
             "result": "pass",
         }
+        cid = str(uuid.uuid4())
         metadata = build_metadata(
             cfg=cfg, session=session, test_session=test_session,
-            client_log_id="c3", record=record, test_item="bench.run",
+            client_log_id=cid, record=record, test_item="bench.run",
             gz_sha256=sha, gz_bytes=gz_bytes, raw_bytes=raw_bytes)
-        outbox.enqueue(client_log_id="c3",
+        outbox.enqueue(client_log_id=cid,
                        test_session_token=test_session.test_session_token,
                        metadata=metadata, gz_bytes=gz, tester="tester")
 
-        uploader._process(_entry(outbox, "c3"))
+        uploader._process(_entry(outbox, cid))
 
-        assert not outbox.entry_path("c3").exists()
-        assert not outbox.payload_path("c3").exists()
+        assert not outbox.entry_path(cid).exists()
+        assert not outbox.payload_path(cid).exists()
         assert outbox.counts() == (0, 0)
     finally:
         server.stop()
+
+
+def test_migrates_legacy_client_log_ids(tmp_path):
+    """旧版本把本地 run_id 当 clientLogId；升级后必须换成 UUID。"""
+    outbox = Outbox(tmp_path / "outbox")
+    legacy = "20261203-093709-2ead"
+    outbox.enqueue(
+        client_log_id=legacy, test_session_token="t",
+        metadata={
+            "clientLogId": legacy,
+            "resultPayload": {"run_id": legacy, "client_log_id": legacy},
+        },
+        gz_bytes=b"payload", tester="tester")
+
+    assert outbox.migrate_client_ids() == 1
+    assert not outbox.entry_path(legacy).exists()
+    assert not outbox.payload_path(legacy).exists()
+
+    entries = outbox._entries()
+    assert len(entries) == 1
+    entry = entries[0]
+    cid = entry["clientLogId"]
+    assert store.is_client_log_id(cid)
+    assert outbox.entry_path(cid).is_file()
+    assert outbox.payload_path(cid).read_bytes() == b"payload"
+    assert entry["metadata"]["clientLogId"] == cid
+    assert entry["metadata"]["resultPayload"]["client_log_id"] == cid
+    assert entry["metadata"]["resultPayload"]["run_id"] == legacy
+    # 已是 UUID 的条目不再改动。
+    assert outbox.migrate_client_ids() == 0

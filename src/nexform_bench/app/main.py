@@ -213,6 +213,9 @@ def main(argv=None) -> int:
             return 0
 
         outbox = Outbox(cfg.outbox_dir)
+        migrated = outbox.migrate_client_ids()
+        if migrated:
+            print(f"上传队列：已迁移 {migrated} 条旧记录的 clientLogId 为 UUID")
         uploader = OutboxUploader(client, outbox, cfg)
         uploader.start()
 

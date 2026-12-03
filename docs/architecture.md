@@ -36,6 +36,12 @@ The bench must keep working when the server is offline, and the team must be abl
 6. When the run ends, the host writes `run.json`, appends `index.jsonl`, and enqueues the gzipped `events.jsonl`.
 7. The upload thread sends asynchronously; failures stay in the outbox and retry with backoff.
 
+Two IDs are deliberately separate: `run_id` (timestamp + hex) names the local
+log directory, while `client_log_id` is a UUID used as the server
+`clientLogId`, the outbox file name and the `Idempotency-Key`. The server
+requires a UUID, so they must never be conflated. Outbox entries written by
+older versions with a non-UUID ID are migrated on startup.
+
 Production operations (activation, license erase, flashing, identification) are
 available as CLI commands under `production/` and as `service.*` items. When run
 as items they follow this flow (run record, logs, upload); the CLI path holds
