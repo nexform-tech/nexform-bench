@@ -66,8 +66,9 @@ PYTHONPATH=src python -m nexform_bench --fake
 
 1. `arm.pretest`：只读，确认固件、授权、关节参数。
 2. `arm.home`：回零。
-3. `arm.direction`、`arm.zero_g`：小幅动作与漂移。要用 IMU 判据时先设
-   `imu.enabled: true` 并确认 `imu.cal_file`。
+3. `arm.direction`、`arm.zero_g`：小幅动作与漂移。IMU 判据默认开启
+   （`imu.enabled: true`），开跑前确认 `imu.port` / `imu.cal_file`；只用编码器
+   判据时把 `imu.enabled` 设为 false。
 4. `arm.estop`：手放物理急停，先在 J1 上做。
 5. `arm.repeat`：先填 `test_a` / `test_b` 位姿。
 6. `arm.finalizer`：回零并保持使能。
