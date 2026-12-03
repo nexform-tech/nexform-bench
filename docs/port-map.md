@@ -66,8 +66,8 @@ full arm only, so the full-arm nine are delivered first.
 - **Repeatability**: the source uses dial-gauge readings; here it is the TCP spread
   with a 0.5 mm limit. A dial-gauge item can be added if that exact method is required.
 - **Zero gravity**: fixed poses (`zero_g_poses`): movej to each pose, enter zero gravity, hold 3 s, measure each joint change; no operator dragging.
-- **Direction**: the source jogs 30° by default; here 2.9° (`step_rad` in
-  `hardware.yaml`). Use `--set step_rad=0.5` for a larger stroke. When
+- **Direction**: the source jogs 30° by default; here 17.2° (`arm.step_rad:
+  0.30` in `hardware.yaml`). Raise it to 0.5 for a 30° stroke. When
   `imu.enabled` is true, both the encoder and IMU criteria must pass. IMU is
   off by default (source enables it by default); calibration returns to the
   pre-calibration pose instead of leaving the arm at the calibration pose.

@@ -1,5 +1,8 @@
 # -*- coding: utf-8 -*-
-"""方向检查：逐轴小幅动作，确认转向与期望一致、其它轴无明显串扰。
+"""方向检查：逐轴动作一步，确认转向与期望一致、其它轴无明显串扰。
+
+步幅由 `config/hardware.yaml` 的 `arm.step_rad` 控制（默认 0.30 rad ≈ 17.2°）；
+贴近限位时自动缩短，两边余地不足则跳过该轴。
 
 两种判据：
 
@@ -131,14 +134,11 @@ def run(ctx):
         ctx.info("fake：跳过方向检查")
         return ctx.pass_("fake 方向检查")
 
-    if not ctx.confirm("确认环境安全、急停在手，开始方向检测？", default=False):
-        return ctx.fail("操作员取消方向检查")
-
     from _common import bench_hw as hw
     from _common import direction as dc
 
     cfg = hw.section("arm")
-    step = float(cfg.get("step_rad") or 0.05)
+    step = float(cfg.get("step_rad") or 0.30)
     speed = float(cfg.get("speed") or 0.2)
     settle = float(ctx.criteria("settle_s", 0.5))
     tol = math.radians(float(ctx.criteria("crosstalk_tol_deg", 1.0)))
