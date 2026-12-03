@@ -116,7 +116,39 @@ class _Executor:
             _log("info", f"{text}（{frac * 100:.0f}%）", event.get("item"))
 
     def ask(self, spec, question, *, choices=(), default=None,
-            timeout_s: float = 0.0):
+            timeout_s: float = 0.0, number=None):
+        if number is not None:
+            # 读数必须由人给出：`--yes` 也不自动填，非交互终端直接判失败，
+            # 避免零重力/千分表项在无人值守时拿默认 0 假通过。
+            if not sys.stdin.isatty():
+                _log("error", f"人工读数需要交互终端，不能自动取值：{question}",
+                     spec.id)
+                return None
+            unit = str(number.get("unit") or "")
+            minimum = number.get("minimum")
+            maximum = number.get("maximum")
+            hint = f"（{unit}）" if unit else ""
+            while True:
+                raw = input(f"\n[{spec.id}] {question}{hint} "
+                            f"[默认 {default!r}]：").strip()
+                if not raw:
+                    value = float(default)
+                else:
+                    try:
+                        value = float(raw)
+                    except ValueError:
+                        _log("warn", f"请输入数字：{raw!r}", spec.id)
+                        continue
+                if minimum is not None and value < float(minimum):
+                    _log("warn", f"读数 {value:g} 小于下限 {float(minimum):g}",
+                         spec.id)
+                    continue
+                if maximum is not None and value > float(maximum):
+                    _log("warn", f"读数 {value:g} 大于上限 {float(maximum):g}",
+                         spec.id)
+                    continue
+                _log("info", f"人工读数：{question} → {value:g}", spec.id)
+                return value
         if self.yes:
             value = choices[0] if choices else True
             _log("warn", f"自动确认：{question} → {value!r}", spec.id)

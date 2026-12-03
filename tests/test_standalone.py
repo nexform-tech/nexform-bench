@@ -59,3 +59,18 @@ def test_standalone_info_prints_description(env):
     assert "说明" in proc.stdout
     assert "hold_s" in proc.stdout
     assert "文档" in proc.stdout
+
+
+def test_standalone_number_reading_requires_tty(monkeypatch):
+    """`--yes` 不能替人填千分表读数；非交互终端必须判取消（返回 None）。"""
+    from types import SimpleNamespace
+
+    monkeypatch.syspath_prepend(str(ITEMS))
+    from _common.standalone import _Executor
+
+    executor = _Executor(yes=True)
+    spec = SimpleNamespace(id="t.number", path="items/t.py")
+    value = executor.ask(spec, "千分表读数", default=0.0,
+                         number={"unit": "mm", "minimum": -10.0,
+                                 "maximum": 10.0})
+    assert value is None

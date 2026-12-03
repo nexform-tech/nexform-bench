@@ -104,6 +104,45 @@ def test_disabled_items_are_unchecked_but_can_be_manually_enabled(qt_app):
     assert table.item(row, 4).text() == "未启用"
 
 
+class _RunClient:
+    def __init__(self):
+        self.sent = []
+
+    def send(self, payload):
+        self.sent.append(dict(payload))
+
+
+def test_number_ask_uses_double_dialog(qt_app, monkeypatch):
+    """人工读数（千分表）走数字输入框，取消时回 None。"""
+    from PyQt5.QtWidgets import QInputDialog
+
+    cfg = load_config()
+    cfg.items_allow = []
+    window = MainWindow(cfg, _session(), None)
+    client = _RunClient()
+    window.run_client = client
+
+    monkeypatch.setattr(QInputDialog, "getDouble",
+                        staticmethod(lambda *a, **k: (1.25, True)))
+    window._handle_ask({
+        "kind": "number", "item": "arm.repeat", "ask_id": "ask-1",
+        "question": "千分表读数", "default": 0.0,
+        "number": {"minimum": -10.0, "maximum": 10.0,
+                   "decimals": 3, "unit": "mm"},
+    })
+    assert client.sent[-1]["value"] == 1.25
+
+    monkeypatch.setattr(QInputDialog, "getDouble",
+                        staticmethod(lambda *a, **k: (0.0, False)))
+    window._handle_ask({
+        "kind": "number", "item": "arm.repeat", "ask_id": "ask-2",
+        "question": "千分表读数", "default": 0.0,
+        "number": {"minimum": -10.0, "maximum": 10.0,
+                   "decimals": 3, "unit": "mm"},
+    })
+    assert client.sent[-1]["value"] is None
+
+
 def test_description_is_shown_when_idle(qt_app):
     cfg = load_config()
     cfg.items_allow = []
