@@ -31,9 +31,6 @@ def run(ctx):
     cycles = int(ctx.criteria("cycles", cfg.get("cycles") or 5))
     min_stroke = float(ctx.criteria("min_stroke_mm", 0.0))
 
-    if not ctx.confirm("夹爪会开合，确认手指不在夹爪行程内？", default=True):
-        return ctx.fail("操作员取消夹爪动作")
-
     records = []
     with hw.gripper_session(ctx) as gripper:
         for index in range(cycles):

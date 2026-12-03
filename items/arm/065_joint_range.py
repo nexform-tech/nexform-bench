@@ -11,7 +11,6 @@
 - 回放结束后的持位峰峰值。
 """
 
-import math
 
 ITEM = {
     "id": "arm.joint_range",
@@ -99,12 +98,6 @@ def run(ctx):
         "follow_err_fail_rad", "follow_err_frames", "overshoot_fail_rad",
         "hold_window_s", "hold_jitter_fail_rad", "sample_hz")}
     move_speed = float(cfg.get("speed") or 0.2)
-
-    if not ctx.confirm(
-            "关节满行程会逐关节回放到接近限位的教学轨迹（J1/J3/J5 约 160°），"
-            "前 7 次都会先摆到各自起始位姿。确认活动范围内无人、无障碍？",
-            default=True):
-        return ctx.fail("操作员取消关节满行程")
 
     results = []
     failures = []

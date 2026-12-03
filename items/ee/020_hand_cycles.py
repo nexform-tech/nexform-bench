@@ -55,9 +55,6 @@ def run(ctx):
     thumb_delay = float(cfg.get("thumb_delay_s") or 0.5)
     cycles = int(ctx.criteria("cycles", cfg.get("cycles") or 5))
 
-    if not ctx.confirm("灵巧手会握拳/张开，确认手指不在手内？", default=True):
-        return ctx.fail("操作员取消灵巧手动作")
-
     records = []
     with hw.hand_session(ctx) as hand:
         for index in range(cycles):

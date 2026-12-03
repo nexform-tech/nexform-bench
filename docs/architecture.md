@@ -54,6 +54,9 @@ the device once and writes no run record.
 - **Safety callbacks may run more than once** and must be idempotent; a callback registered after a stop receives the stop reason immediately.
 - **Do not disable the arm at item end**: disabling can drift out of soft limits or drop the arm; the finalizer owns homing and holding.
 - **The e-stop test runs on J1** (gravity-neutral) to avoid a free fall.
+- **One environment check per run**: starting a run asks once for a clear area,
+  a fixed arm and a reachable e-stop; test items only confirm irreversible
+  actions themselves.
 
 ## Item contract
 

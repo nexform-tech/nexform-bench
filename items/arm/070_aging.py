@@ -63,11 +63,6 @@ def run(ctx):
     ctx.info(f"老化：{traj.name}，{traj.duration:.2f}s/轮，"
              f"计划 {rounds_planned} 轮（时长目标 {duration:g}s，倍率 {speed:g}）")
 
-    if not ctx.confirm(
-            f"老化会先摆到折叠起始位姿，再连续回放 {rounds_planned} 轮，"
-            "确认活动范围内无人、无障碍？", default=True):
-        return ctx.fail("操作员取消空载老化")
-
     start = traj.at(0.0)
     rounds = 0
     peak = [0.0] * 7
@@ -119,7 +114,7 @@ def run(ctx):
     ctx.log(f"判据 轮数 {rounds} ≥ {rounds_planned} → "
             f"{'PASS' if rounds >= rounds_planned else 'FAIL'}",
             "info" if rounds >= rounds_planned else "warn")
-    ctx.log(f"判据 线圈峰值 " + " ".join(f"{v:.1f}°C" for v in peak)
+    ctx.log("判据 线圈峰值 " + " ".join(f"{v:.1f}°C" for v in peak)
             + " ≤ " + " ".join(f"{v:g}" for v in limits) + " → PASS", "info")
     return ctx.pass_(f"{rounds} 轮 / {elapsed:.0f}s，峰值 {max(peak):.1f}°C",
                      data={"rounds": rounds, "duration_s": round(elapsed, 1),
