@@ -11,9 +11,7 @@ This guide explains how to install, verify and run NexForm Bench.
 - A desktop session to run the PyQt5 host; tests and test items are headless.
 - For real hardware: the three SDKs are vendored under `sdk/`; no separate
   install is needed.
-- Optional: `numpy` for the IMU direction check (`.[imu]`), `pyusb` +
-  `libusb-package` for license erase (`.[production]`), and `pyocd` for
-  firmware flashing.
+- Optional: `numpy` for the IMU direction check (`.[imu]`).
 
 ## 1. Install dependencies
 
@@ -21,9 +19,8 @@ This guide explains how to install, verify and run NexForm Bench.
 python3.12 -m venv .venv
 . .venv/bin/activate
 pip install -e ".[test]"
-# optional feature sets
-pip install -e ".[imu]"          # WT9011DCL IMU direction check
-pip install -e ".[production]"   # pyusb for DFU license erase
+# optional: WT9011DCL IMU direction check
+pip install -e ".[imu]"
 ```
 
 ## 2. Verify
@@ -46,9 +43,6 @@ Expected: all tests pass and `--check` exits 0.
 - `config/bench.yaml`: title, station, model, server, upload retry, local mock.
 - `config/hardware.yaml`: SDK paths, serial port, CAN, gripper calibration, poses, motion amplitudes, IMU.
 - `config/criteria.yaml`: field criterion overrides.
-- `config/production.yaml` (optional): flash/identify tool defaults. Copy from
-  `config/production.yaml.example`; the real file is gitignored. Activation
-  settings live in `items/service/010_activate.py`.
 
 The three SDKs are vendored under `sdk/`; `sdk_paths` points there and `--check`
 asserts the imported copies. Set `NEXFORM_BENCH_SDK_PATHS` to develop against
@@ -80,10 +74,8 @@ PYTHONPATH=src python -m nexform_bench --fake
 5. `arm.repeat`: fill `test_a` / `test_b` poses first.
 6. `arm.finalizer`: home and keep enabled.
 
-Select one item at a time. `arm.motor_zero` is a destructive production step
-(firmware ≥ 1.14.2, motor flash write); run it on its own with an operator
-holding the axis. Production service commands are documented in
-[Production tools](production-tools.md).
+Select one item at a time. `arm.motor_zero` is destructive (firmware ≥ 1.14.2,
+motor flash write); run it on its own with an operator holding the axis.
 
 ## Troubleshooting
 

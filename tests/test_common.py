@@ -29,7 +29,6 @@ def test_hardware_config_loads():
     cfg = hw.load_config()
     assert cfg["gripper"]["can_id"] == 8
     assert cfg["hand"]["driver"] == "l6"
-    assert hw.section("motor")["type"] == "DM4310"
 
 
 def test_missing_pose_skips_instead_of_guessing(monkeypatch):

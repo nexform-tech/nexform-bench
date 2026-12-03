@@ -19,7 +19,6 @@ The bench must keep working when the server is offline, and the team must be abl
 | Item contract `runner/manifest.py` | One `.py` with an `ITEM` dict and `run(ctx)` | None |
 | Test items `items/**` | All test logic and hardware access | litearm / litegrip / LinkerHand SDK |
 | Hardware sessions `items/_common/bench_hw.py` | Pin SDKs, open/close sessions, register safety callbacks, sample `arm_state` during runs | The three SDKs |
-| Production items `items/service/` + `items/_common/production/` | Activation, license erase (DFU), firmware flash (pyocd), parameter identification; `service.*` items (not enabled by default) | litearm, pyusb, pyocd, external toolchain |
 | Fault page `app/fault_page.py` | Per-axis fault reason/action, event history, clear/reset/read snapshot | PyQt5, `maintenance.py` |
 | Ledger and logs `ledger/store.py` | `run.json` / `events.jsonl` / per-item logs / `index.jsonl` | Local disk |
 | Server client `server/` | Login, test sessions, multipart upload, outbox retry, GET reconciliation | `litearm-production-server` API |
@@ -41,10 +40,6 @@ log directory, while `client_log_id` is a UUID used as the server
 `clientLogId`, the outbox file name and the `Idempotency-Key`. The server
 requires a UUID, so they must never be conflated. Outbox entries written by
 older versions with a non-UUID ID are migrated on startup.
-
-Production operations (activation, license erase, flashing, identification) are
-implemented under `items/_common/production/` and exposed as `service.*` items.
-They follow the normal item flow: run record, logs and upload.
 
 ## Process and safety
 

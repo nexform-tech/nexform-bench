@@ -14,7 +14,6 @@ This directory documents NexForm Bench for factory operators and integrators.
 ## Tasks
 
 - [Authoring test items](item-authoring.md): one `.py` per item, `ITEM` manifest, `ctx` API, criteria, hardware sessions, debugging.
-- [Production tools](production-tools.md): activation, license erase, firmware flash, parameter identification.
 - [Release and packaging](release.md): tags, GitHub Releases and the sdist/wheel build.
 - Run tests: sign in, select, reorder, start; run history filters by date, item and script.
 

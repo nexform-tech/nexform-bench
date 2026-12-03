@@ -17,7 +17,7 @@ from nexform_bench.server.outbox import Outbox
 from nexform_bench.server.uploader import OutboxUploader
 
 REPO = Path(__file__).resolve().parents[1]
-ITEMS = REPO / "items"
+ITEMS = REPO / "tests" / "fixtures" / "items"
 USERS = REPO / "server" / "users.json"
 
 

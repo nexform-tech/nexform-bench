@@ -5,7 +5,7 @@
 
 产物布局（onefile，运行期解包到 `sys._MEIPASS`）：
 
-  _MEIPASS/config/...        配置（不含 production.yaml 真实联系人）
+  _MEIPASS/config/...        配置
   _MEIPASS/items/...         测试项与 _common
   _MEIPASS/assets/...        轨迹
   _MEIPASS/sdk/...           内置的 litearm / litegrip / linkerbot 源码
@@ -18,7 +18,7 @@ import os
 import sys
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_data_files, collect_submodules
+from PyInstaller.utils.hooks import collect_submodules
 
 ROOT = Path(SPECPATH).resolve().parent  # 仓库根（spec 在 packaging/）
 SRC = ROOT / "src"
@@ -65,11 +65,9 @@ if (ROOT / "sdk" / "README.md").is_file():
     datas.append((str(ROOT / "sdk" / "README.md"), "sdk"))
 if SDK_VERSIONS and Path(SDK_VERSIONS).is_file():
     datas.append((str(SDK_VERSIONS), "sdk"))
-datas += _tree(ROOT / "vendor", "vendor")
 datas += _tree(ROOT / "docs", "docs")
 datas.append((str(ROOT / "server" / "users.json"), "server"))
-for name in ("bench.yaml", "hardware.yaml", "criteria.yaml",
-             "production.yaml.example"):
+for name in ("bench.yaml", "hardware.yaml", "criteria.yaml"):
     path = ROOT / "config" / name
     if path.is_file():
         datas.append((str(path), "config"))
@@ -79,16 +77,8 @@ for name in ("README.md", "README.zh-CN.md"):
         datas.append((str(path), "."))
 
 hiddenimports = ["yaml", "numpy"]
-for package in ("serial", "usb", "can"):
+for package in ("serial", "can"):
     hiddenimports += collect_submodules(package)
-# 产线操作实现随 items 以源码文件打包，运行时从 sys.path 导入。
-for package in ("pyocd", "cmsis_pack_manager", "pylink", "intelhex",
-                "elftools", "libusb_package"):
-    try:
-        hiddenimports += collect_submodules(package)
-        datas += collect_data_files(package)
-    except Exception:                            # noqa: BLE001 —— 可选依赖
-        pass
 
 excludes = [
     "tkinter",
@@ -114,9 +104,6 @@ excludes = [
 ]
 
 binaries = []
-_identify = ROOT / "vendor" / "identify" / "10_identify"
-if _identify.is_file():
-    binaries.append((str(_identify), "vendor/identify"))
 
 a = Analysis(
     [str(ROOT / "packaging" / "launcher.py")],

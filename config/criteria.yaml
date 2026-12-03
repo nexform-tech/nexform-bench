@@ -6,10 +6,7 @@
 # 例：
 # arm.estop:
 #   min_dq_at_stop: 0.03
-#
-# demo.simulated_motion:
-#   settle_s: 1.0
-#
+##
 # arm.direction:
 #   imu_calibrate: true      # 只跑一次安装标定
 #   human_verdict: true      # 每轴再让操作员确认

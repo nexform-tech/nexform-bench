@@ -10,9 +10,6 @@ REAL_ITEMS = [
     "arm.pretest", "arm.home", "arm.estop", "arm.direction",
     "arm.zero_g", "arm.repeat", "arm.motor_zero", "arm.finalizer",
     "ee.gripper_cycles", "ee.hand_cycles", "ee.finalizer",
-    "motor.can", "motor.check",
-    "service.activate", "service.erase_license",
-    "service.flash", "service.identify",
 ]
 
 

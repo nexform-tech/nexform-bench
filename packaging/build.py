@@ -13,7 +13,7 @@
     packaging/dist/nexform-bench-<ver>-linux-amd64       # 发布用命名
     packaging/dist/SHA256SUMS-linux-amd64
 
-依赖：`pip install -e . pyinstaller pyocd`；SDK 源码已随仓在 `sdk/`。
+依赖：`pip install -e . pyinstaller`；SDK 源码已随仓在 `sdk/`。
 """
 from __future__ import annotations
 
@@ -94,9 +94,6 @@ def check_inputs() -> None:
     linker = ROOT / "sdk" / "linkerbot-python-sdk" / "src"
     if not linker.is_dir():
         raise SystemExit(f"缺少内置灵巧手 SDK：{linker}")
-    identify = ROOT / "vendor" / "identify" / "10_identify"
-    if not identify.is_file():
-        raise SystemExit(f"缺少参数辨识工具：{identify}")
 
 
 def run_pyinstaller() -> Path:
@@ -135,12 +132,6 @@ def smoke(exe: Path) -> None:
                               env=env, timeout=240)
         if proc.returncode != 0:
             raise SystemExit(f"打包产物自检失败（退出码 {proc.returncode}）")
-        print("+ smoke:", exe, "--run-identify --help")
-        proc = subprocess.run([str(exe), "--run-identify", "--help"],
-                              cwd=str(exe.parent), env=env, timeout=60,
-                              stdout=subprocess.DEVNULL)
-    if proc.returncode != 0:
-        raise SystemExit(f"内置 10_identify 自检失败（退出码 {proc.returncode}）")
 
 
 def main() -> int:

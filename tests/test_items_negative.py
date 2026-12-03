@@ -33,23 +33,14 @@ def test_hand_stuck_fails(tmp_path, env):
     assert "没有按预期变化" in end["detail"]
 
 
-def test_motor_stuck_fails(tmp_path, env):
-    proc, events, _log = run_with_fake_sdk(
-        tmp_path, env, ["motor.check"], fails="motor_stuck")
-    end = ends_by_id(events)["motor.check"]
-    assert end["status"] == "fail"
-    assert "位移" in end["detail"]
-
-
 def test_healthy_run_still_passes(tmp_path, env):
     """同一套夹具，不注入故障时必须通过（防止负向测试本身写错）。"""
     proc, events, _log = run_with_fake_sdk(
         tmp_path, env,
-        ["arm.estop", "ee.gripper_cycles", "ee.hand_cycles", "motor.check"])
+        ["arm.estop", "ee.gripper_cycles", "ee.hand_cycles"])
     ends = ends_by_id(events)
     assert {item: end["status"] for item, end in ends.items()} == {
         "arm.estop": "pass",
         "ee.gripper_cycles": "pass",
         "ee.hand_cycles": "pass",
-        "motor.check": "pass",
     }

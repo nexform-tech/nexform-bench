@@ -21,7 +21,6 @@ NexForm Bench 是 NexForm 产品体系的出厂测试台。它让操作员登录
 | 测试项契约 `runner/manifest.py` | 一个 `.py` + `ITEM` 字典 + `run(ctx)` | 无 |
 | 测试项 `items/**` | 全部测试逻辑与硬件操作 | litearm / litegrip / LinkerHand SDK |
 | 硬件会话 `items/_common/bench_hw.py` | 钉住 SDK、打开/关闭会话、注册安全回调、运行中采样 `arm_state` | 三个 SDK |
-| 产线测试项 `items/service/` + `items/_common/production/` | 激活、擦除激活（DFU）、烧录固件（pyocd）、参数辨识；`service.*` 测试项（默认未启用） | litearm、pyusb、pyocd、外部工具链 |
 | 故障页 `app/fault_page.py` | 逐轴故障原因/处置、事件历史、清故障/复位/只读读取 | PyQt5、`maintenance.py` |
 | 台账与日志 `ledger/store.py` | `run.json` / `events.jsonl` / 单项日志 / `index.jsonl` | 本地磁盘 |
 | 服务端客户端 `server/` | 登录、建测试会话、multipart 上传、outbox 重试、GET 对账 | `litearm-production-server` API |
@@ -43,9 +42,6 @@ NexForm Bench 是 NexForm 产品体系的出厂测试台。它让操作员登录
 `client_log_id` 是 UUID，同时作为服务端 `clientLogId`、outbox 文件名与
 `Idempotency-Key`。服务端要求 UUID，两者绝不能混用。旧版本写入的
 非 UUID outbox 条目会在启动时自动迁移。
-
-产线操作（激活、擦除激活、烧录、辨识）实现在 `items/_common/production/`，
-以 `service.*` 测试项为入口，走同一条流程（运行记录、日志、上传）。
 
 ## 进程与安全
 

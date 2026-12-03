@@ -22,8 +22,6 @@ test = [
 ]
 # 方向检查的末端 IMU（维特 WT9011DCL）需要 numpy。
 imu = ["numpy>=1.23"]
-# 产线操作（items/service 的擦除激活）需要 pyusb；libusb-package 自带 DLL。
-production = ["pyusb>=1.2", "libusb-package>=1.0"]
 
 [project.scripts]
 nexform-bench = "nexform_bench.entry:main"

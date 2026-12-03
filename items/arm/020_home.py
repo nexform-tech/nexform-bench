@@ -33,10 +33,9 @@ ITEM = {
 
 def _soft_limits(arm, n):
     """固件软限位；读不到退回协议常量（两者应一致）。"""
-    from _common import direction
-
-    q_min = [float(v) for v in direction.FW_QMIN[:n]]
-    q_max = [float(v) for v in direction.FW_QMAX[:n]]
+    
+    q_min = [float(v) for v in FW_QMIN[:n]]
+    q_max = [float(v) for v in FW_QMAX[:n]]
     getter = getattr(getattr(arm, "params", None), "get_joint_param", None)
     if not callable(getter):
         return q_min, q_max
@@ -117,3 +116,9 @@ if __name__ == "__main__":
     _sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))
     from _common.standalone import main as _standalone
     raise SystemExit(_standalone(__file__))
+
+#: 固件软限位（rad）；读不到 0x24 时回退到这里。
+FW_QMIN = (-2.809547, -1.727547, -2.809547, -3.071547,
+           -2.809547, -1.553547, -1.553547)
+FW_QMAX = (2.809547, 1.727547, 2.809547, 0.017547,
+           2.809547, 1.553547, 1.553547)

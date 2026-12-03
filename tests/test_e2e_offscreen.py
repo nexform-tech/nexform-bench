@@ -14,7 +14,8 @@ from nexform_bench.server.outbox import Outbox
 from nexform_bench.server.uploader import OutboxUploader
 
 REPO = Path(__file__).resolve().parents[1]
-DEMO = REPO / "items"
+ITEMS = REPO / "items"
+FIXTURE_ITEMS = REPO / "tests" / "fixtures" / "items"
 
 
 def _pump(app, predicate, timeout=45.0, label="条件"):
@@ -41,7 +42,7 @@ def test_full_run_then_upload(qt_app, tmp_path):
         cfg.host_id = "bench-e2e"
         cfg.logs_dir = tmp_path / "logs"
         cfg.outbox_dir = tmp_path / "outbox"
-        cfg.items_dirs = [DEMO]
+        cfg.items_dirs = [FIXTURE_ITEMS]
 
         outbox = Outbox(cfg.outbox_dir)
         uploader = OutboxUploader(client, outbox, cfg)
@@ -111,7 +112,7 @@ def test_gui_full_run_with_fake_sdk(qt_app, tmp_path, monkeypatch):
         cfg.host_id = "bench-e2e"
         cfg.logs_dir = tmp_path / "logs"
         cfg.outbox_dir = tmp_path / "outbox"
-        cfg.items_dirs = [DEMO]
+        cfg.items_dirs = [ITEMS]
 
         outbox = Outbox(cfg.outbox_dir)
         uploader = OutboxUploader(client, outbox, cfg)

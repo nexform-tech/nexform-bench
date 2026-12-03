@@ -8,7 +8,6 @@ recursive-include assets *.csv *.xml *.json
 recursive-include docs *.md
 recursive-include server *.json
 recursive-include sdk *
-recursive-include vendor *
 recursive-include packaging *.py *.spec
 
 global-exclude __pycache__ *.py[cod]
