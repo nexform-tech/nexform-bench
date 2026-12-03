@@ -124,7 +124,7 @@ def _doctor(cfg) -> int:
         active = [item for item in allowed
                   if not _disabled(str(item.get("id")))]
         print(f"发现测试项：{len(items)}；本工位启用：{len(active)}；"
-              f"禁用：{len(allowed) - len(active)}")
+              f"未启用：{len(items) - len(active)}")
         if allow:
             print("启用的 id：" + ", ".join(str(i.get("id")) for i in active))
         for err in data.get("errors") or []:

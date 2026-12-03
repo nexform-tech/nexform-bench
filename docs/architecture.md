@@ -19,7 +19,7 @@ The bench must keep working when the server is offline, and the team must be abl
 | Item contract `runner/manifest.py` | One `.py` with an `ITEM` dict and `run(ctx)` | None |
 | Test items `items/**` | All test logic and hardware access | litearm / litegrip / LinkerHand SDK |
 | Hardware sessions `items/_common/bench_hw.py` | Pin SDKs, open/close sessions, register safety callbacks, sample `arm_state` during runs | The three SDKs |
-| Production tools `production/` | Activation, license erase (DFU), firmware flash (pyocd), parameter identification; CLI only, never in a test run | litearm, pyusb, pyocd, external toolchain |
+| Production tools `production/` | Activation, license erase (DFU), firmware flash (pyocd), parameter identification; CLI plus `service.*` items (not enabled by default) | litearm, pyusb, pyocd, external toolchain |
 | Fault page `app/fault_page.py` | Per-axis fault reason/action, event history, clear/reset/read snapshot | PyQt5, `maintenance.py` |
 | Ledger and logs `ledger/store.py` | `run.json` / `events.jsonl` / per-item logs / `index.jsonl` | Local disk |
 | Server client `server/` | Login, test sessions, multipart upload, outbox retry, GET reconciliation | `litearm-production-server` API |
@@ -37,8 +37,9 @@ The bench must keep working when the server is offline, and the team must be abl
 7. The upload thread sends asynchronously; failures stay in the outbox and retry with backoff.
 
 Production operations (activation, license erase, flashing, identification) are
-deliberately outside this flow: they are CLI commands under `production/`, they
-hold the device once, and they write no run record or upload.
+available as CLI commands under `production/` and as `service.*` items. When run
+as items they follow this flow (run record, logs, upload); the CLI path holds
+the device once and writes no run record.
 
 ## Process and safety
 

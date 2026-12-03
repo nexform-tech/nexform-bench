@@ -54,6 +54,7 @@ def run(ctx):
         port=str(ctx.criteria("port", "")),
         disable=bool(ctx.criteria("disable", False)),
         wait_s=float(ctx.criteria("timeout", 20.0)),
+        should_stop=ctx.check_abort,
     )
     if result.get("ok"):
         return ctx.pass_(str(result.get("detail") or "烧录完成"),

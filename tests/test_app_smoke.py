@@ -141,6 +141,22 @@ def test_start_runs_only_the_current_tab(qt_app):
         assert set(window._start_ids()) == expected
 
 
+def test_service_tab_is_visible_and_manually_enabled(qt_app):
+    cfg = load_config()
+    cfg.items_allow = ["arm.*"]
+    window = MainWindow(cfg, _session(), None)
+    assert "service" in window.item_tables
+    assert "service.activate" not in window.checked
+
+    table = _table(window, "service.activate")
+    row = window._row_of("service.activate")
+    window.item_tabs.setCurrentWidget(table)
+    table.item(row, 0).setCheckState(Qt.Checked)
+    assert "service.activate" in window.checked
+    assert "service.activate" in window._start_ids()
+    assert table.item(row, 4).text() == "手动启用"
+
+
 def test_groups_are_tabs_named_after_script_directories(qt_app):
     cfg = load_config()
     cfg.items_allow = []

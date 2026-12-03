@@ -402,6 +402,8 @@ def run(ctx):
         return ctx.fail("操作员取消自动标零")
 
     with hw.arm_session(ctx, enable=False) as arm:
+        if int(getattr(arm, "n", 0) or 0) != 7:
+            ctx.skip(f"本项只支持 7 轴整臂（读到 n={getattr(arm, 'n', 0)}）")
         version = _firmware_version(arm)
         if version < (1, 14, 2):
             ctx.skip(f"固件 {getattr(arm, 'firmware', '?')} < 1.14.2，"

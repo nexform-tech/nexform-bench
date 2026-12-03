@@ -68,13 +68,14 @@ def _check_contact(raw: Any) -> Dict[str, str]:
         raise ProductionConfigError(f"activation.contact 不合规：{exc}") from None
 
 
-def parse_production_config(data: Any) -> ProductionConfig:
+def parse_production_config(data: Any, *,
+                            require_activation: bool = True) -> ProductionConfig:
     """YAML 解析结果 → :class:`ProductionConfig`。纯函数，便于测试。"""
     doc = _require_mapping(data, "配置文件顶层")
     flash = doc.get("flash")
     identify = doc.get("identify")
-    if doc.get("activation") is None:
-        # 只跑烧录/辨识的配置可以不带 activation 段。
+    if not require_activation or doc.get("activation") is None:
+        # 烧录/辨识只需要 flash/identify 段，不能被尚未填好的激活联系人挡住。
         return ProductionConfig(
             flash=dict(flash) if isinstance(flash, dict) else {},
             identify=dict(identify) if isinstance(identify, dict) else {},
@@ -133,7 +134,21 @@ def default_config_path() -> Path:
     return Path(raw).expanduser() if raw else DEFAULT_CONFIG_PATH
 
 
-def load_production_config(path: Optional[Path] = None) -> ProductionConfig:
+def load_tool_config(ctx=None) -> ProductionConfig:
+    """烧录/辨识用的配置：没有文件就用默认值，文件坏了告警后仍用默认值。"""
+    path = default_config_path()
+    if not path.is_file():
+        return ProductionConfig()
+    try:
+        return load_production_config(path, require_activation=False)
+    except ProductionConfigError as exc:
+        if ctx is not None:
+            ctx.warn(f"产线配置不可用：{exc}；使用默认值")
+        return ProductionConfig()
+
+
+def load_production_config(path: Optional[Path] = None, *,
+                           require_activation: bool = True) -> ProductionConfig:
     """读配置并校验；缺文件/坏 YAML/字段不合规都抛 ``ProductionConfigError``。"""
     path = Path(path) if path is not None else default_config_path()
     if not path.is_file():
@@ -148,4 +163,5 @@ def load_production_config(path: Optional[Path] = None) -> ProductionConfig:
         data = yaml.safe_load(text)
     except yaml.YAMLError as exc:
         raise ProductionConfigError(f"配置文件不是合法 YAML：{exc}") from None
-    return parse_production_config(data)
+    return parse_production_config(data,
+                                   require_activation=require_activation)

@@ -292,13 +292,17 @@ def run(ctx):
                         choice = ctx.choose(
                             f"J{index + 1} 方向是否正确？",
                             ["通过", "不通过", "重测"], default="通过")
-                        if choice == "重测" and retries < max_retries:
-                            retries += 1
-                            ctx.warn(f"J{index + 1}：重新检测"
-                                     f"（第 {retries} 次）")
-                            continue
-                        manual = "通过" if choice == "通过" else "不通过"
-                        ok = bool(ok) and manual == "通过"
+                        if choice == "重测":
+                            if retries < max_retries:
+                                retries += 1
+                                ctx.warn(f"J{index + 1}：重新检测"
+                                         f"（第 {retries} 次）")
+                                continue
+                            ctx.warn(f"J{index + 1}：重测次数已用完，"
+                                     "沿用自动判据")
+                        else:
+                            manual = "通过" if choice == "通过" else "不通过"
+                            ok = bool(ok) and manual == "通过"
                     rows.append({"joint": index + 1, "ok": bool(ok),
                                  "enc": verdict.text, "imu": imu_v,
                                  "manual": manual})

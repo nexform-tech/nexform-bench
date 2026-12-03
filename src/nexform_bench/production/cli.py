@@ -15,17 +15,7 @@ import argparse
 import json
 
 from . import activate, erase_license, flash, identify
-from .config import ProductionConfig, load_production_config
 from .report import Context
-
-
-def _config_or_default() -> ProductionConfig:
-    """烧录/辨识不强制要配置：文件不存在就用默认值，文件坏了就明确报错。"""
-    from .config import default_config_path
-
-    if not default_config_path().is_file():
-        return ProductionConfig()
-    return load_production_config()
 
 
 def _finish(ctx: Context, result: dict, as_json: bool) -> int:
@@ -129,32 +119,18 @@ def main(argv=None) -> int:
                 disable=args.disable, force=args.force,
                 repair=not args.no_repair)
         elif args.action == "flash":
-            config = _config_or_default()
-            flash_cfg = config.flash
             result = flash.run(
-                ctx, firmware=args.bin,
-                target=args.target or str(flash_cfg.get("target") or
-                                          flash.DEFAULT_TARGET),
-                probe=args.probe,
-                frequency=args.frequency or str(flash_cfg.get("frequency") or
-                                                flash.DEFAULT_FREQUENCY),
-                connect=args.connect or str(flash_cfg.get("connect") or
-                                            flash.DEFAULT_CONNECT),
-                addr=args.addr or str(flash_cfg.get("addr") or
-                                      hex(flash.DEFAULT_FLASH_ADDR)),
-                pyocd_path=args.pyocd or str(flash_cfg.get("pyocd") or ""),
-                port=args.port, disable=args.disable,
+                ctx, firmware=args.bin, target=args.target,
+                probe=args.probe, frequency=args.frequency,
+                connect=args.connect, addr=args.addr,
+                pyocd_path=args.pyocd, port=args.port, disable=args.disable,
                 wait_s=args.timeout, sdk_src=args.sdk_src)
         elif args.action == "identify":
-            config = _config_or_default()
-            ident_cfg = config.identify
             result = identify.run(
                 ctx, port=args.port, cycles=args.cycles, output=args.output,
                 sn_template=args.sn_template, coeffs=args.coeffs,
-                home_first=args.home_first,
-                bin_dir=args.bin_dir or str(ident_cfg.get("bin_dir") or ""),
-                repo=args.repo or str(ident_cfg.get("repo") or ""),
-                keep_temp=args.keep_temp)
+                home_first=args.home_first, bin_dir=args.bin_dir,
+                repo=args.repo, keep_temp=args.keep_temp)
         else:                                    # pragma: no cover
             return 2
     except KeyboardInterrupt:

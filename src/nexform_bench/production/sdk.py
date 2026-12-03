@@ -67,10 +67,6 @@ def choose_port(port: str = "") -> str:
     return ports[0]
 
 
-def sdk_origin(litearm) -> str:
-    return str(getattr(litearm, "__file__", "") or "")
-
-
 def add_sys_path(path: Path) -> None:
     if path.is_dir() and str(path) not in sys.path:
         sys.path.insert(0, str(path))

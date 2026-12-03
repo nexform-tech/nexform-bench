@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -53,6 +54,19 @@ def test_validate_sn_template_rejects_missing_key(tmp_path):
     with pytest.raises(ValueError) as exc:
         identify.validate_sn_template(path)
     assert "缺少" in str(exc.value)
+
+
+def test_run_identify_stop_terminates_process():
+    ctx = SimpleNamespace(info=lambda *_a: None, warn=lambda *_a: None)
+
+    def should_stop():
+        raise RuntimeError("stop requested")
+
+    with pytest.raises(RuntimeError):
+        identify.run_identify(
+            ctx, Path(sys.executable),
+            ["-c", "print('line', flush=True); import time; time.sleep(5)"],
+            should_stop=should_stop)
 
 
 def test_resolve_destination(tmp_path, monkeypatch):

@@ -17,44 +17,13 @@
 """
 from __future__ import annotations
 
-import time
 from pathlib import Path
 
 from . import license as lic
 from .config import ProductionConfig, load_production_config
+from .precheck import ensure_disabled
 from .report import Context
 from .sdk import choose_port, import_litearm, resolve_port
-
-
-def _precheck_enabled(ctx: Context, arm, disable: bool) -> bool:
-    """确认未使能；已使能时只有 ``--disable`` 才继续。"""
-    try:
-        state = arm.get_state(refresh=True, timeout=1.0).value
-    except Exception as exc:                     # noqa: BLE001
-        ctx.warn(f"读取状态帧失败：{exc}（继续，写激活由固件门禁兜底）")
-        return True
-    if not (state and state.enabled):
-        return ctx.step("使能预检", True, "未使能，可写激活")
-    if not disable:
-        ctx.step(
-            "使能预检", False,
-            "机械臂处于使能状态，拒绝写激活。请先支撑住机械臂并手动失能，"
-            "或加 --disable（有负载会下垂）")
-        return False
-    ctx.warn("机械臂已使能，按 --disable 执行失能；请确认已支撑")
-    if not ctx.confirm("确认已支撑、可以失能？", default=False):
-        return False
-    try:
-        arm.disable()
-        time.sleep(0.3)
-        state = arm.get_state(refresh=True, timeout=1.0).value
-    except Exception as exc:                     # noqa: BLE001
-        ctx.step("失能", False, str(exc))
-        return False
-    if state and state.enabled:
-        ctx.step("使能预检", False, "disable 后仍报告 enabled，拒绝写激活")
-        return False
-    return ctx.step("失能", True, "已失能")
 
 
 def run(ctx: Context, *, port: str = "", license_path: str = "",
@@ -132,7 +101,7 @@ def run(ctx: Context, *, port: str = "", license_path: str = "",
                      f"cust_id={credential['cust_id']}，issued={credential['issued']}")
             source_desc = f"云端 {base_url}"
 
-        if not _precheck_enabled(ctx, arm, disable):
+        if not ensure_disabled(ctx, arm, disable=disable):
             return {"ok": False, "detail": "使能预检未通过，拒绝写激活", "data": {}}
 
         ctx.info(f"UID      : {uid}")

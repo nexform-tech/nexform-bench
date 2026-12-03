@@ -111,7 +111,8 @@ logs/
 ## Known gaps
 
 - **Real-hardware verification (2026-11-30)**: the seven arm items pass on the real arm (`Litearm1.12.3-7J`); end-effector and single-motor items are unverified because this station has no such hardware (disabled by default via `disabled_items`).
-- **Zeroing**: `arm.motor_zero` needs firmware ≥ 1.14.2 and writes motor flash (irreversible); it is disabled by default in `config/bench.yaml` so a normal run never includes it. Run it on its own with an operator holding the axis. The four production tools are CLI-only and not wired into the GUI.
+- **Production port**: the IMU direction check, `arm.motor_zero` and the four `service.*` tools are covered offline and with the fake SDK, but have not been run on hardware yet.
+- **Zeroing**: `arm.motor_zero` needs firmware ≥ 1.14.2 and writes motor flash (irreversible); it is disabled by default in `config/bench.yaml` so a normal run never includes it. Run it on its own with an operator holding the axis. The four production tools are available as a CLI and as `service.*` items in the `service` tab (not enabled by default).
 - **Motor identity / parameter comparison**: `litegrip.can` `read_param` can cover it; `save_params` writes flash and is irreversible, so it is not automated.
 - **Criterion calibration**: `arm.repeat` `max_range_rad` and gripper `min_stroke_mm` are placeholders until measured on the real machine.
 - **Upload granularity**: one record per run; per-item records require registering a `testItem` on the server first.

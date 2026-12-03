@@ -35,6 +35,9 @@
 | `烧录固件.py` | `src/nexform_bench/production/flash.py` | ✅ | pyocd / DAPLink，`.bin/.hex/.elf`，使能预检 |
 | `机械臂参数辨识.py` | `src/nexform_bench/production/identify.py` | ✅ | litearm-cpp 握手、reset/enable、`10_identify`、SN 模板校验 |
 
+四个服务操作同时以 `items/service/` 包装项暴露，界面里会出现 `service` Tab
+（默认未启用）。
+
 与源脚本的差异：
 
 - 不依赖 `litearm-production-host`：激活客户端、DFU 引擎、udev 预检都在本仓重写。

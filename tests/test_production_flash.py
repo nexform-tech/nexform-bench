@@ -5,6 +5,7 @@ from __future__ import annotations
 import struct
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -55,3 +56,15 @@ def test_check_address():
     assert flash.check_address("0x08000000") == 0x08000000
     with pytest.raises(ValueError):
         flash.check_address("0x20000000")
+
+
+def test_run_pyocd_stop_terminates_process():
+    ctx = SimpleNamespace(info=lambda *_a: None, warn=lambda *_a: None)
+
+    def should_stop():
+        raise RuntimeError("stop requested")
+
+    with pytest.raises(RuntimeError):
+        flash.run_pyocd(
+            ctx, [sys.executable, "-c", "import time; time.sleep(5)"],
+            should_stop=should_stop)

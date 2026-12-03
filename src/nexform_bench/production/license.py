@@ -126,8 +126,6 @@ _CONTACT_RULES: Tuple[Tuple[str, bool, Optional[int], Optional[int]], ...] = (
     ("industry", False, None, 64),
     ("purpose", False, None, 500),
 )
-CONTACT_FIELDS: Tuple[str, ...] = tuple(
-    f for f, required, _, _ in _CONTACT_RULES if required)
 _PHONE_RE = re.compile(r"1[3-9]\d{9}")
 _EMAIL_RE = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 _NAME_PUNCT = frozenset("·・‧’'- 　")

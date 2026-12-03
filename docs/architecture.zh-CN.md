@@ -21,7 +21,7 @@ NexForm Bench 是 NexForm 产品体系的出厂测试台。它让操作员登录
 | 测试项契约 `runner/manifest.py` | 一个 `.py` + `ITEM` 字典 + `run(ctx)` | 无 |
 | 测试项 `items/**` | 全部测试逻辑与硬件操作 | litearm / litegrip / LinkerHand SDK |
 | 硬件会话 `items/_common/bench_hw.py` | 钉住 SDK、打开/关闭会话、注册安全回调、运行中采样 `arm_state` | 三个 SDK |
-| 产线工具 `production/` | 激活、擦除激活（DFU）、烧录固件（pyocd）、参数辨识；只有 CLI，不进入测试运行 | litearm、pyusb、pyocd、外部工具链 |
+| 产线工具 `production/` | 激活、擦除激活（DFU）、烧录固件（pyocd）、参数辨识；CLI + `service.*` 测试项（默认未启用） | litearm、pyusb、pyocd、外部工具链 |
 | 故障页 `app/fault_page.py` | 逐轴故障原因/处置、事件历史、清故障/复位/只读读取 | PyQt5、`maintenance.py` |
 | 台账与日志 `ledger/store.py` | `run.json` / `events.jsonl` / 单项日志 / `index.jsonl` | 本地磁盘 |
 | 服务端客户端 `server/` | 登录、建测试会话、multipart 上传、outbox 重试、GET 对账 | `litearm-production-server` API |
@@ -39,8 +39,9 @@ NexForm Bench 是 NexForm 产品体系的出厂测试台。它让操作员登录
 6. 运行结束，上位机写 `run.json`、追加 `index.jsonl`，把 `events.jsonl` 压缩后放进上传队列。
 7. 上传线程异步发送；失败的条目留在 outbox，按退避重试。
 
-产线操作（激活、擦除激活、烧录、辨识）刻意不在这条流程里：它们是
-`production/` 下的 CLI 命令，每次只占一次设备，不写运行记录、不产生上传。
+产线操作（激活、擦除激活、烧录、辨识）有 CLI 与 `service.*` 测试项两种入口：
+作为测试项运行时走同一条流程（运行记录、日志、上传）；CLI 每次只占一次设备，
+不写运行记录。
 
 ## 进程与安全
 

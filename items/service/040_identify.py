@@ -35,17 +35,22 @@ def run(ctx):
     from _common.service_report import ItemReport
     from nexform_bench.production import identify
 
+    output = str(ctx.criteria("output", "") or "")
+    if not output and ctx.run_dir is not None:
+        output = str(ctx.run_dir / "identify")
+
     result = identify.run(
         ItemReport(ctx),
         port=str(ctx.criteria("port", "")),
         cycles=int(ctx.criteria("cycles", 3)),
-        output=str(ctx.criteria("output", "")),
+        output=output,
         sn_template=str(ctx.criteria("sn_template", "")),
         coeffs=str(ctx.criteria("coeffs", "")),
         home_first=bool(ctx.criteria("home_first", False)),
         bin_dir=str(ctx.criteria("bin_dir", "")),
         repo=str(ctx.criteria("repo", "")),
         keep_temp=bool(ctx.criteria("keep_temp", False)),
+        should_stop=ctx.check_abort,
     )
     if result.get("ok"):
         return ctx.pass_(str(result.get("detail") or "辨识完成"),

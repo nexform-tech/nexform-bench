@@ -35,6 +35,9 @@ The two that test the arm became items, the four service operations became one C
 | `烧录固件.py` | `src/nexform_bench/production/flash.py` | ✅ | pyocd / DAPLink, `.bin/.hex/.elf`, enable precheck |
 | `机械臂参数辨识.py` | `src/nexform_bench/production/identify.py` | ✅ | litearm-cpp handshake, reset/enable, `10_identify`, SN template validation |
 
+The four service operations are also exposed as `items/service/` wrappers, so
+they appear in the host's `service` tab (not enabled by default).
+
 Differences from the source scripts:
 
 - No dependency on `litearm-production-host`; the activation client, DFU engine

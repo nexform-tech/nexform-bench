@@ -20,11 +20,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import List, Optional
 
+from .config import load_tool_config
 from .report import Context
 from .sdk import list_cdc_ports
 
-CDC_VID = 0x1D50
-CDC_PID = 0x606F
 DEFAULT_FLASH_ADDR = 0x08000000
 FLASH_SIZE = 0x100000
 LINKED_FLASH_SIZE = 768 * 1024
@@ -98,35 +97,60 @@ def find_pyocd(explicit: str = "") -> str:
     return str(local) if local.is_file() else ""
 
 
-def run_pyocd(ctx: Context, command: List[str]) -> tuple:
+def run_pyocd(ctx: Context, command: List[str], *, should_stop=None) -> tuple:
     ctx.info("$ " + " ".join(command))
     try:
-        completed = subprocess.run(
+        proc = subprocess.Popen(
             command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            text=True, encoding="utf-8", errors="replace",
-            timeout=FLASH_TIMEOUT_S)
-        output = completed.stdout or ""
-        if output:
-            print(output, end="" if output.endswith("\n") else "\n", flush=True)
-        return completed.returncode, output
-    except subprocess.TimeoutExpired as exc:
-        output = exc.stdout or ""
-        if isinstance(output, bytes):
-            output = output.decode("utf-8", "replace")
-        if output:
-            print(output, end="" if output.endswith("\n") else "\n", flush=True)
-        return 124, output
+            text=True, encoding="utf-8", errors="replace")
     except FileNotFoundError as exc:
         return 127, str(exc)
     except OSError as exc:
         return 126, str(exc)
 
+    deadline = time.monotonic() + FLASH_TIMEOUT_S
+    try:
+        while True:
+            try:
+                output, _stderr = proc.communicate(timeout=0.2)
+                break
+            except subprocess.TimeoutExpired:
+                if should_stop is not None:
+                    should_stop()                # 停止/急停时抛异常，下面统一收尾
+                if time.monotonic() > deadline:
+                    proc.kill()
+                    output, _stderr = proc.communicate()
+                    if output:
+                        print(output, end="" if output.endswith("\n") else "\n",
+                              flush=True)
+                    return 124, output or ""
+    except BaseException:
+        ctx.warn("收到停止请求，正在终止 pyocd…")
+        try:
+            proc.terminate()
+        except OSError:
+            pass
+        try:
+            proc.communicate(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.communicate()
+        raise
 
-def wait_for_cdc(expected_port: str, before: set, timeout: float) -> Optional[str]:
+    output = output or ""
+    if output:
+        print(output, end="" if output.endswith("\n") else "\n", flush=True)
+    return proc.returncode, output
+
+
+def wait_for_cdc(expected_port: str, before: set, timeout: float,
+                 *, should_stop=None) -> Optional[str]:
     """等原 CDC 口回来，或等一个新出现的 1d50:606f 端口。"""
     deadline = time.monotonic() + timeout
     last_note = 0.0
     while time.monotonic() < deadline:
+        if should_stop is not None:
+            should_stop()
         ports = list_cdc_ports()
         if expected_port and expected_port in ports:
             return expected_port
@@ -192,12 +216,19 @@ def _check_enabled_best_effort(ctx: Context, litearm, port: str,
             pass
 
 
-def run(ctx: Context, *, firmware: str, target: str = DEFAULT_TARGET,
-        probe: str = "", frequency: str = DEFAULT_FREQUENCY,
-        connect: str = DEFAULT_CONNECT, addr: str = hex(DEFAULT_FLASH_ADDR),
+def run(ctx: Context, *, firmware: str, target: str = "",
+        probe: str = "", frequency: str = "",
+        connect: str = "", addr: str = "",
         pyocd_path: str = "", port: str = "", disable: bool = False,
-        wait_s: float = DEFAULT_WAIT_S, sdk_src: str = "") -> dict:
-    """执行烧录；返回 ``{ok, detail, data}``。"""
+        wait_s: float = DEFAULT_WAIT_S, sdk_src: str = "",
+        should_stop=None) -> dict:
+    """执行烧录；返回 ``{ok, detail, data}``。空参数取 production.yaml。"""
+    cfg = load_tool_config(ctx).flash
+    target = target or str(cfg.get("target") or DEFAULT_TARGET)
+    frequency = frequency or str(cfg.get("frequency") or DEFAULT_FREQUENCY)
+    connect = connect or str(cfg.get("connect") or DEFAULT_CONNECT)
+    addr = addr or str(cfg.get("addr") or hex(DEFAULT_FLASH_ADDR))
+    pyocd_path = pyocd_path or str(cfg.get("pyocd") or "")
     try:
         address_value = check_address(addr)
     except ValueError as exc:
@@ -262,7 +293,7 @@ def run(ctx: Context, *, firmware: str, target: str = DEFAULT_TARGET,
     if fw.is_bin:
         command.extend(["-a", addr])
     command.append(str(fw.path))
-    code, output = run_pyocd(ctx, command)
+    code, output = run_pyocd(ctx, command, should_stop=should_stop)
     if code == 124:
         ctx.step("烧录", False, f"pyocd 超过 {FLASH_TIMEOUT_S:.0f} s 未结束")
         return {"ok": False, "detail": "pyocd 烧录超时", "data": {}}
@@ -273,7 +304,8 @@ def run(ctx: Context, *, firmware: str, target: str = DEFAULT_TARGET,
         ctx.warn("pyocd 退出码 0，但输出含 error 字样；请复核上面的日志")
     ctx.step("烧录", True, "pyocd flash 完成（擦除/编程/校验）")
 
-    new_port = wait_for_cdc(original_port, before_ports, wait_s)
+    new_port = wait_for_cdc(original_port, before_ports, wait_s,
+                            should_stop=should_stop)
     if not new_port:
         ctx.warn(f"{wait_s:.0f} s 内未出现 LiteArm CDC (1d50:606f)；"
                  "烧录已由 pyocd 校验通过，应用可能未启动或 USB 线未接")

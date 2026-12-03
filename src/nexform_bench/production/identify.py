@@ -32,6 +32,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Iterable, List, Optional
 
+from .config import load_tool_config
 from .report import Context
 
 LITEARM_VID = 0x1D50
@@ -454,7 +455,8 @@ def resolve_destination(output_arg: str) -> tuple:
     return path, False
 
 
-def run_identify(ctx: Context, identify: Path, arguments: List[str]) -> tuple:
+def run_identify(ctx: Context, identify: Path, arguments: List[str], *,
+                 should_stop=None) -> tuple:
     """流式运行 10_identify，返回 (退出码, 日志尾部, 用时秒)。"""
     program = str(identify)
     args = list(arguments)
@@ -476,15 +478,20 @@ def run_identify(ctx: Context, identify: Path, arguments: List[str]) -> tuple:
     assert proc.stdout is not None
     try:
         for line in proc.stdout:
+            if should_stop is not None:
+                should_stop()                    # 停止/急停时抛异常，下面统一收尾
             sys.stdout.write(line)
             sys.stdout.flush()
             tail.append(line)
             if len(tail) > 400:
                 del tail[:200]
         code = proc.wait()
-    except KeyboardInterrupt:
-        ctx.warn("收到 Ctrl-C，正在终止辨识进程…")
-        proc.terminate()
+    except BaseException:
+        ctx.warn("收到停止请求，正在终止辨识进程…")
+        try:
+            proc.terminate()
+        except OSError:
+            pass
         try:
             proc.wait(timeout=TERMINATE_GRACE_S)
         except subprocess.TimeoutExpired:
@@ -497,8 +504,11 @@ def run_identify(ctx: Context, identify: Path, arguments: List[str]) -> tuple:
 def run(ctx: Context, *, port: str = "", cycles: int = DEFAULT_CYCLES,
         output: str = "", sn_template: str = "", coeffs: str = "",
         home_first: bool = False, bin_dir: str = "", repo: str = "",
-        keep_temp: bool = False) -> dict:
-    """执行参数辨识；返回 ``{ok, detail, data}``。"""
+        keep_temp: bool = False, should_stop=None) -> dict:
+    """执行参数辨识；返回 ``{ok, detail, data}``。空路径取 production.yaml。"""
+    cfg = load_tool_config(ctx).identify
+    bin_dir = bin_dir or str(cfg.get("bin_dir") or "")
+    repo = repo or str(cfg.get("repo") or "")
     repo_path = Path(repo).expanduser() if repo else None
     tools = discover_tools(bin_dir, repo_path)
     if not tools.usable:
@@ -608,7 +618,8 @@ def run(ctx: Context, *, port: str = "", cycles: int = DEFAULT_CYCLES,
             ctx.warn(f"SN 模板警告：{warning}")
 
         try:
-            code, tail, elapsed = run_identify(ctx, tools.identify, arguments)
+            code, tail, elapsed = run_identify(
+                ctx, tools.identify, arguments, should_stop=should_stop)
         except KeyboardInterrupt:
             ctx.step("辨识", False, "已被用户终止")
             return {"ok": False, "detail": "已被用户终止", "data": {}}
