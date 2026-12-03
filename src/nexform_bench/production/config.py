@@ -25,7 +25,9 @@ from .license import (
     validate_contact,
 )
 
-ROOT = Path(__file__).resolve().parents[3]
+from ..paths import data_root
+
+ROOT = data_root()
 ENV_CONFIG = "NEXFORM_BENCH_PRODUCTION_CONFIG"
 DEFAULT_CONFIG_PATH = ROOT / "config" / "production.yaml"
 EXAMPLE_CONFIG_PATH = ROOT / "config" / "production.yaml.example"

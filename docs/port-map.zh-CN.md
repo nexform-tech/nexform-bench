@@ -33,7 +33,7 @@
 | `激活.py` | `src/nexform_bench/production/activate.py` | ✅ | 云端或本地凭据；回读 0x2F |
 | `擦除激活.py` | `src/nexform_bench/production/erase_license.py` + `dfu.py` | ✅ | DFU udev 预检、扇区 6 擦除（忙时长闸）、UID 核对后回读 |
 | `烧录固件.py` | `src/nexform_bench/production/flash.py` | ✅ | pyocd / DAPLink，`.bin/.hex/.elf`，使能预检 |
-| `机械臂参数辨识.py` | `src/nexform_bench/production/identify.py` | ✅ | litearm-cpp 握手、reset/enable、`10_identify`、SN 模板校验 |
+| `机械臂参数辨识.py` | `src/nexform_bench/production/identify.py` | ✅ | SDK 握手、reset/enable、内置 `10_identify`、SN 模板校验 |
 
 四个服务操作同时以 `items/service/` 包装项暴露，界面里会出现 `service` Tab
 （默认未启用）。

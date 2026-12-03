@@ -29,6 +29,12 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
+try:
+    from nexform_bench.paths import data_root
+    ROOT = data_root()
+except Exception:                                # noqa: BLE001 —— 源码布局兜底
+    pass
+
 from nexform_bench.runner.context import (  # noqa: E402
     ItemAborted, ItemContext, ItemResult, ItemSkipped,
 )

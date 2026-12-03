@@ -9,7 +9,7 @@
 - Python 3.10 及以上（CI 用 3.12）。
 - Git。
 - 运行 PyQt5 上位机需要桌面会话；测试项与自动化测试是无头的。
-- 跑真实硬件时，还需要三套 SDK：`litearm-python`、`litegrip-python`、LinkerHand SDK。
+- 跑真实硬件时，三套 SDK 已随仓内置在 `sdk/`，不需要另装。
 - 可选：IMU 方向检查要 `numpy`（`.[imu]`）；擦除激活要 `pyusb` +
   `libusb-package`（`.[production]`）；烧录固件要另行安装 `pyocd`。
 
@@ -47,7 +47,8 @@ PYTHONPATH=src python -m nexform_bench --check
 - `config/production.yaml`：激活服务与联系人、烧录/辨识工具路径。从
   `config/production.yaml.example` 复制；真实文件已 gitignore。
 
-本机有两份同名 `litegrip` 时，务必用 `sdk_paths` 钉住规范仓；`--check` 会抓出错误的副本。
+三套 SDK 已内置在 `sdk/`，`sdk_paths` 指向那里，`--check` 会断言实际导入的
+副本。本地开发 SDK 时可用 `NEXFORM_BENCH_SDK_PATHS` 覆盖。
 
 ## 4. 运行
 
@@ -85,10 +86,10 @@ Flash），必须单独跑并有人托住轴。产线服务命令见
 
 使用 Python 3.12 与干净虚拟环境；PyQt5 5.15.11 对受支持的 CPython 版本有 wheel。
 
-### 导入到了旧的 litegrip
+### 导入到了错误的 SDK
 
-`--check` 会显示实际路径。把规范仓加进 `config/hardware.yaml` 的 `sdk_paths`，
-或在联调时设置 `NEXFORM_BENCH_SDK_PATHS`。
+`--check` 会显示实际路径，并在路径不在 `sdk_paths` 内时失败。联调时用
+`NEXFORM_BENCH_SDK_PATHS` 指向目标源码，或修改 `config/hardware.yaml`。
 
 ### 启动报"无法连接服务器"
 

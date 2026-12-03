@@ -6,13 +6,13 @@
 # 空列表 = 该项所需配置缺失，测试项会「跳过」而不是猜一个值去动设备。
 
 # SDK 源码目录（优先级高于环境里已装的同名包）。
-# ⚠ 本机有两份都叫 litegrip 的仓，裸 import 会落到旧的 gitee 那份；
-#    这里钉住规范仓，导入后还会断言 __file__ 确实落在这些目录里。
-# 换机器时改成该机的安装路径或源码路径；留空 = 直接用环境里装的。
+# 三个 SDK 已随仓内置在 sdk/ 下，源码运行与独立二进制用同一份代码。
+# 相对路径相对数据根（源码 = 仓库根，冻结 = PyInstaller 的 _MEIPASS）。
+# 导入后还会断言 __file__ 确实落在这些目录里；留空 = 用环境里装的。
 sdk_paths:
-  - "/home/llx/litearm-python/src"
-  - "/home/llx/litegrip-python/src"
-  - "/home/llx/linkerbot-python-sdk-main/src"
+  - "sdk/litearm-python/src"
+  - "sdk/litegrip-python/src"
+  - "sdk/linkerbot-python-sdk/src"
 
 arm:
   # 空 = 自动探测 STM32 CDC（1d50:606f）；不再绑定 by-id。

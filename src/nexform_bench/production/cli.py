@@ -97,8 +97,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--coeffs", default="", help="傅里叶激励系数文件")
     p.add_argument("--home-first", action="store_true",
                    help="开始前回零（折叠/顶限位时用，最长约 60 s）")
-    p.add_argument("--bin-dir", default="", help="10_identify 与 litearm-cpp 所在目录")
-    p.add_argument("--repo", default="", help="litearm-ident-gui 仓库根")
+    p.add_argument("--bin-dir", default="", help="10_identify 所在目录（默认 vendor/identify）")
+    p.add_argument("--repo", default="", help="SN 模板/激励系数搜索根（可选）")
     p.add_argument("--keep-temp", action="store_true", help="保留临时输出目录")
     return parser
 

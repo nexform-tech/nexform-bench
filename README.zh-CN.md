@@ -50,12 +50,27 @@ pytest                         # 框架、契约与端到端测试
 PYTHONPATH=src python -m nexform_bench --fake     # 账号 tester / litearm123
 ```
 
+## 独立二进制
+
+从 GitHub Release 下载 `nexform-bench-<version>-linux-amd64`，加执行权限后直接
+运行。它内置 Python、Qt、三个 SDK、测试项脚本，以及 `10_identify`、pyocd，
+**目标机不需要安装 Python**。
+
+```bash
+chmod +x nexform-bench-0.1.0-linux-amd64
+./nexform-bench-0.1.0-linux-amd64 --fake    # 离线演示
+```
+
+日志与 `var/` 写在 exe 旁；目录不可写时回退到 `~/.local/share/nexform-bench`。
+仍需 Linux x86_64、glibc、X11，以及 udev/CAN 的设备权限。
+
 ## 发布
 
 Conventional Commits 合入 `main` 后触发 semantic-release（打 tag、建 GitHub
-Release）；随后 `package` 作业构建 sdist 与 wheel 并挂到该 Release。PR 也会
-先构建一次包，坏掉的打包配置在产生 tag 之前就会被拦下。本仓库是内部产品，
-**不发布到 PyPI**。详见 [发布与打包](docs/release.zh-CN.md)。
+Release）；`package` 作业构建 sdist 与 wheel，`binary` 作业构建**自包含的
+Linux 可执行文件**（Python、Qt、SDK、测试项、pyocd、`10_identify` 全部内置）。
+PR 也会先构建包和二进制，坏掉的打包配置在产生 tag 之前就会被拦下。本仓库是
+内部产品，**不发布到 PyPI**。详见 [发布与打包](docs/release.zh-CN.md)。
 
 ## 新增测试项
 
@@ -95,9 +110,10 @@ def run(ctx):
 
 硬件参数在 `config/hardware.yaml`；判据覆盖在 `config/criteria.yaml`；本工位不支持的测试项用 `config/bench.yaml` 的 `disabled_items`（glob）默认禁用，不在 `items_allow` 里的项也标为未启用。两类项都仍显示在列表里，并按脚本目录分组。
 
-⚠ 本机有两份都叫 `litegrip` 的仓，裸 `import` 会落到旧的那份。`config/hardware.yaml`
-的 `sdk_paths` 钉住规范仓，共用层在导入后断言 `__file__` 落在其中，落错直接失败。
-每个测试项的运行日志会记录 SDK 实际来源。
+三个硬件 SDK 已随仓内置在 `sdk/`；`config/hardware.yaml` 的 `sdk_paths` 指向
+这里，源码运行与独立二进制使用同一份代码。共用层在导入后断言 `__file__` 落在
+这些目录里，落错直接失败；每个测试项的运行日志会记录 SDK 实际来源。本地开发
+SDK 时可用 `NEXFORM_BENCH_SDK_PATHS` 覆盖。
 
 ## 日志布局
 
@@ -119,6 +135,7 @@ logs/
 
 - **真机验证（2026-11-30）**：整臂 7 项已在真机（`Litearm1.12.3-7J`）通过；末端执行器与单电机项因本工位未接硬件，尚未验证（已用 `disabled_items` 默认禁用）。
 - **产线迁移**：IMU 方向检查、`arm.motor_zero` 与 4 个 `service.*` 工具只做了离线/假 SDK 验证，尚未上真机。
+- **独立二进制**：CI 里已构建并自检（`--check`、冻结 listing/child/pyocd/identify），但尚未接真机跑过。
 - **标零**：`arm.motor_zero` 要求固件 ≥ 1.14.2，且写电机 Flash 不可逆；已在 `config/bench.yaml` 默认禁用，常规测试不会带上它。必须单独跑并有人托住轴再确认。四个产线工具既有 CLI，也作为 `service` Tab 里的 `service.*` 测试项出现（默认未启用）。
 - **电机身份 / 参数比对**：`litegrip.can` 的 `read_param` 可补；`save_params` 写 Flash 不可逆，不自动做。
 - **判据标定**：`arm.repeat` 的 `max_range_rad`、夹爪 `min_stroke_mm` 是占位值，须真机标定。

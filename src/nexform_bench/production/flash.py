@@ -15,11 +15,13 @@ from __future__ import annotations
 import shutil
 import struct
 import subprocess
+import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import List, Optional
 
+from ..paths import is_frozen
 from .config import load_tool_config
 from .report import Context
 from .sdk import list_cdc_ports
@@ -250,12 +252,16 @@ def run(ctx: Context, *, firmware: str, target: str = "",
         for warning in vector_table_warnings(fw.data):
             ctx.warn(warning)
 
-    pyocd = find_pyocd(pyocd_path)
-    if not pyocd:
-        ctx.step("pyocd", False,
-                 "未找到；请安装 pyocd（pip install pyocd）或用 --pyocd 指定")
-        return {"ok": False, "detail": "未找到 pyocd", "data": {}}
-    ctx.step("pyocd", True, pyocd)
+    if is_frozen():
+        pyocd = sys.executable
+        ctx.step("pyocd", True, "内置 pyocd（冻结包）")
+    else:
+        pyocd = find_pyocd(pyocd_path)
+        if not pyocd:
+            ctx.step("pyocd", False,
+                     "未找到；请安装 pyocd（pip install pyocd）或用 --pyocd 指定")
+            return {"ok": False, "detail": "未找到 pyocd", "data": {}}
+        ctx.step("pyocd", True, pyocd)
 
     # 使能预检（best effort；SWD 烧录不依赖应用）
     before_ports = set(list_cdc_ports())
@@ -293,6 +299,8 @@ def run(ctx: Context, *, firmware: str, target: str = "",
     if fw.is_bin:
         command.extend(["-a", addr])
     command.append(str(fw.path))
+    if is_frozen():
+        command = [sys.executable, "--run-pyocd", *command[1:]]
     code, output = run_pyocd(ctx, command, should_stop=should_stop)
     if code == 124:
         ctx.step("烧录", False, f"pyocd 超过 {FLASH_TIMEOUT_S:.0f} s 未结束")

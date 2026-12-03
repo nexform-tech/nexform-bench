@@ -17,23 +17,36 @@ from PyQt5.QtCore import QObject, QProcess, QProcessEnvironment, pyqtSignal
 
 import nexform_bench
 
+from ..paths import is_frozen
+
 
 def package_src_dir() -> str:
+    if is_frozen():
+        return ""
     return str(Path(nexform_bench.__file__).resolve().parents[1])
 
 
 def child_env() -> dict:
     env = os.environ.copy()
     src = package_src_dir()
-    old = env.get("PYTHONPATH", "")
-    env["PYTHONPATH"] = src + (os.pathsep + old if old else "")
+    if src:
+        old = env.get("PYTHONPATH", "")
+        env["PYTHONPATH"] = src + (os.pathsep + old if old else "")
     env.setdefault("PYTHONUNBUFFERED", "1")
     return env
 
 
+def _module_args(flag: str, module: str) -> list:
+    """冻结包没有 `python -m`：用同一个 exe 的内部标志。"""
+    if is_frozen():
+        return [sys.executable, flag]
+    return [sys.executable, "-m", module]
+
+
 def list_items(items_dirs: Iterable[Path], timeout_s: float = 30.0) -> dict:
     """在独立进程里发现测试项，上位机进程不导入测试项代码。"""
-    args = [sys.executable, "-m", "nexform_bench.runner.listing", "--json"]
+    args = _module_args("--run-listing", "nexform_bench.runner.listing")
+    args.append("--json")
     for directory in items_dirs:
         args += ["--items-dir", str(directory)]
     proc = subprocess.run(args, capture_output=True, text=True,
@@ -65,8 +78,8 @@ class RunClient(QObject):
     # ── 启动 ────────────────────────────────────────────────────────────────
     def start(self, *, run_id: str, item_ids: list, log_dir: Path,
               fake: bool = False, dry_run: bool = False) -> None:
-        args = [
-            "-m", "nexform_bench.runner.child",
+        args = _module_args("--run-child", "nexform_bench.runner.child")[1:]
+        args += [
             "--run-id", str(run_id),
             "--log-dir", str(log_dir),
             "--items", ",".join(str(x) for x in item_ids),

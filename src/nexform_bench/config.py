@@ -14,8 +14,9 @@ from typing import Any, Dict, List
 import yaml
 
 from . import __version__
+from .paths import data_root, writable_root
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+REPO_ROOT = data_root()
 
 DEFAULT_CONFIG = REPO_ROOT / "config" / "bench.yaml"
 
@@ -38,6 +39,7 @@ def _deep_merge(base: dict, overlay: dict) -> dict:
 @dataclass
 class Config:
     root: Path
+    write_root: Path
     title: str
     profile: str
     fake: bool
@@ -93,9 +95,11 @@ def load_config(path: str | os.PathLike | None = None,
     server = data.get("server") or {}
     mock = server.get("mock") or {}
 
-    root = REPO_ROOT
+    root = data_root()
+    write_root = writable_root()
     cfg = Config(
         root=root,
+        write_root=write_root,
         title=str(app.get("title") or "NexForm 出厂测试台"),
         profile=str(profile or app.get("profile") or "production"),
         fake=bool(app.get("fake", False)),
@@ -106,8 +110,8 @@ def load_config(path: str | os.PathLike | None = None,
         items_dirs=[_abs(root, p) for p in (app.get("items_dirs") or ["items", "items_local"])],
         items_allow=[str(x) for x in (app.get("items_allow") or [])],
         disabled_items=[str(x) for x in (app.get("disabled_items") or [])],
-        logs_dir=_abs(root, app.get("logs_dir") or "logs"),
-        outbox_dir=_abs(root, app.get("outbox_dir") or "var/outbox"),
+        logs_dir=_abs(write_root, app.get("logs_dir") or "logs"),
+        outbox_dir=_abs(write_root, app.get("outbox_dir") or "var/outbox"),
         server_base_url=str(server.get("base_url") or "https://test.nexform.tech"),
         server_timeout_s=float(server.get("timeout_s") or 15.0),
         server_lock_url=bool(server.get("lock_url", True)),
@@ -121,7 +125,7 @@ def load_config(path: str | os.PathLike | None = None,
         mock_host=str(mock.get("host") or "127.0.0.1"),
         mock_port=int(mock.get("port") or 8765),
         mock_users_file=_abs(root, mock.get("users_file") or "server/users.json"),
-        mock_upload_dir=_abs(root, mock.get("upload_dir") or "var/mock_uploads"),
+        mock_upload_dir=_abs(write_root, mock.get("upload_dir") or "var/mock_uploads"),
         firmware_version=str(server.get("firmware_version") or "unknown"),
         software_version_raw=str(server.get("software_version") or ""),
     )
