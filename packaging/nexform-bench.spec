@@ -14,6 +14,7 @@
 
 运行期写入（logs/var）落在 exe 旁，由 `nexform_bench.paths` 决定。
 """
+import os
 import sys
 from pathlib import Path
 
@@ -47,10 +48,23 @@ def _tree(src: Path, dst: str, *, skip_names=()):
     return out
 
 
+LITEARM_SDK = Path(os.environ.get("NEXFORM_BENCH_SDK_LITEARM")
+                   or ROOT / "sdk" / "litearm-python" / "src" / "litearm")
+LITEGRIP_SDK = Path(os.environ.get("NEXFORM_BENCH_SDK_LITEGRIP")
+                    or ROOT / "sdk" / "litegrip-python" / "src" / "litegrip")
+SDK_VERSIONS = os.environ.get("NEXFORM_BENCH_SDK_VERSIONS", "")
+
 datas = []
 datas += _tree(ROOT / "items", "items")
 datas += _tree(ROOT / "assets", "assets")
-datas += _tree(ROOT / "sdk", "sdk")
+datas += _tree(LITEARM_SDK, "sdk/litearm-python/src/litearm")
+datas += _tree(LITEGRIP_SDK, "sdk/litegrip-python/src/litegrip")
+datas += _tree(ROOT / "sdk" / "linkerbot-python-sdk",
+               "sdk/linkerbot-python-sdk")
+if (ROOT / "sdk" / "README.md").is_file():
+    datas.append((str(ROOT / "sdk" / "README.md"), "sdk"))
+if SDK_VERSIONS and Path(SDK_VERSIONS).is_file():
+    datas.append((str(SDK_VERSIONS), "sdk"))
 datas += _tree(ROOT / "vendor", "vendor")
 datas += _tree(ROOT / "docs", "docs")
 datas.append((str(ROOT / "server" / "users.json"), "server"))

@@ -45,6 +45,13 @@ The GitHub Release gets three sets of files:
   Logs and `var/` go next to the executable, falling back to
   `~/.local/share/nexform-bench` when that directory is read-only.
 
+Every binary build fetches the latest default branch of `litearm-python` and
+`litegrip-python` from GitHub before PyInstaller. The resolved commit SHAs are
+embedded as `sdk/sdk_versions.json` and printed in the build log. The dexterous
+hand SDK (`linkerbot-python-sdk`) stays pinned to the vendored snapshot.
+Offline builds can set `NEXFORM_BENCH_SKIP_SDK_FETCH=1` to use the source-tree
+snapshots; `python packaging/fetch_sdks.py --update-vendor` refreshes those.
+
 ## PyPI
 
 This repository is an internal product and **does not publish to PyPI**. A

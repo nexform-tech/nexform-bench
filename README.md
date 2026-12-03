@@ -70,8 +70,9 @@ with glibc, X11 and the usual udev/CAN permissions is still required.
 Merging Conventional Commits to `main` triggers semantic-release (tag + GitHub
 Release). A `package` job builds the sdist and wheel, and a `binary` job builds a
 **self-contained Linux executable** (Python, Qt, SDKs, items, pyocd and
-`10_identify` bundled). PRs build the package and the binary too, so broken
-packaging is caught before a tag exists. This is an internal product and is
+`10_identify` bundled). Each binary build pulls the latest `litearm-python` and
+`litegrip-python` from GitHub; the hand SDK stays pinned. PRs build the package
+and the binary too, so broken packaging is caught before a tag exists. This is an internal product and is
 **not published to PyPI**. See [Release and packaging](docs/release.md).
 
 ## Adding a test item

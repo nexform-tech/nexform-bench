@@ -1,0 +1,19 @@
+{
+  "schema": "nexform.sdk-versions.v1",
+  "fetched_at": "2026-12-03T09:38:28+0800",
+  "repos": {
+    "litearm-python": {
+      "url": "https://github.com/nexform-tech/litearm-python.git",
+      "commit": "9c1dd7996fae3833e3cdf34bbf602d048ef43f76",
+      "package": "litearm"
+    },
+    "litegrip-python": {
+      "url": "https://github.com/nexform-tech/litegrip-python.git",
+      "commit": "b1d2cfefaa6315acbb85959b58bd251a1c262dbd",
+      "package": "litegrip"
+    }
+  },
+  "pinned": {
+    "linkerbot-python-sdk": "vendored"
+  }
+}

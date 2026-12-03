@@ -10,6 +10,7 @@ build/
 *.egg-info/
 packaging/dist/
 packaging/build/
+packaging/sdk-cache/
 logs/
 reports/
 var/

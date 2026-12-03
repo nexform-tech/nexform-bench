@@ -68,8 +68,10 @@ chmod +x nexform-bench-0.1.0-linux-amd64
 
 Conventional Commits 合入 `main` 后触发 semantic-release（打 tag、建 GitHub
 Release）；`package` 作业构建 sdist 与 wheel，`binary` 作业构建**自包含的
-Linux 可执行文件**（Python、Qt、SDK、测试项、pyocd、`10_identify` 全部内置）。
-PR 也会先构建包和二进制，坏掉的打包配置在产生 tag 之前就会被拦下。本仓库是
+Linux 可执行文件**（Python、Qt、SDK、测试项、pyocd、`10_identify` 全部内置），
+每次构建前自动拉取 GitHub 上最新的 `litearm-python` 与 `litegrip-python`，
+灵巧手 SDK 固定仓内版本。PR 也会先构建包和二进制，坏掉的打包配置在产生 tag
+之前就会被拦下。本仓库是
 内部产品，**不发布到 PyPI**。详见 [发布与打包](docs/release.zh-CN.md)。
 
 ## 新增测试项
