@@ -44,11 +44,6 @@ def run(ctx):
 
     ctx.info(f"参数：关节 {joints}，驱动 {drive_s:g}s，"
              f"容差 {tol:g} rad，指令超出限位 {over:g} rad")
-    if not ctx.confirm(
-            "软限位会把 J1/J4 推向机械限位（大角度动作），"
-            "确认活动范围内无人、无障碍、急停在手？", default=False):
-        return ctx.fail("操作员取消软限位测试")
-
     results = []
     with hw.arm_session(ctx, enable=True) as arm:
         for joint in joints:

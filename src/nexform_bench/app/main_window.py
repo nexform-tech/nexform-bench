@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import fnmatch
+import os
 import time
 from datetime import datetime
 from html import escape
@@ -142,6 +143,11 @@ class MainWindow(QMainWindow):
         self._snapshot_worker = None
         self._fault_axes: tuple = ()
         self._fault_notified = False
+        #: 开始测试前统一确认一次环境（测试/自动化可置 False）。
+        self.ask_start_confirmation = True
+        #: 点击「开始测试」后到真正进入忙碌态之间的窗口：按钮先变灰，
+        #: 防止重复点击（确认框还开着时也能挡住第二次点击）。
+        self._starting = False
 
         self.setWindowTitle(cfg.title)
         screen = QApplication.primaryScreen()
@@ -629,33 +635,67 @@ class MainWindow(QMainWindow):
                 if item_id in self.checked
                 and self._group_of(item_id) == group]
 
+    def _confirm_start(self, group: str, ids: List[str]) -> bool:
+        """开始测试前统一提醒一次环境；各测试项不再逐项弹这个确认。"""
+        if not getattr(self, "ask_start_confirmation", True):
+            return True
+        if os.environ.get("NEXFORM_BENCH_AUTO_CONFIRM", "").strip().lower() in (
+                "1", "true", "yes", "on"):
+            return True
+        lines = []
+        for item_id in ids[:8]:
+            title = str(self.specs.get(item_id, {}).get("title") or item_id)
+            lines.append(f"· {title}（{item_id}）")
+        if len(ids) > 8:
+            lines.append(f"… 共 {len(ids)} 项")
+        text = (
+            f"即将运行「{group or '—'}」页的 {len(ids)} 个测试项：\n\n"
+            + "\n".join(lines)
+            + "\n\n请确认：活动范围内无人、无障碍；机械臂已固定；"
+              "物理急停在手。\n是否开始？")
+        answer = QMessageBox.question(
+            self, "开始测试", text,
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+        return answer == QMessageBox.Yes
+
     def _on_start(self) -> None:
-        if self._busy or self._maintenance_running or self._closing:
+        if (self._busy or self._maintenance_running or self._closing
+                or self._starting):
             return
-        group = self._current_group()
-        ids = self._start_ids()
-        if not ids:
-            QMessageBox.information(
-                self, "没有选中测试项",
-                f"当前分组「{group or '—'}」里没有勾选的测试项。")
-            return
-        test_item = self._resolve_test_item(ids)
-        self.test_session = None
-        self._pending_ids = list(ids)
-        self._set_busy(True)
-        self._append_log("info", "框架",
-                         f"起始分组：{group}（{len(ids)} 项）")
-        self._append_log("info", "框架",
-                         f"创建测试会话（testItem={test_item}）…")
-        gate = SessionGate(self.client, self.cfg, self.session.token,
-                           test_item, self.cfg.product_model)
-        self.gate = gate
-        gate.sig_ready.connect(self._on_session_ready)
-        gate.sig_failed.connect(self._on_session_failed)
-        gate.sig_note.connect(
-            lambda text: self._append_log("warn", "会话", text))
-        gate.finished.connect(self._on_gate_finished)
-        gate.start()
+        # 先置灰再弹确认：确认框打开期间按钮也不可再点。
+        self._starting = True
+        self._apply_button_state()
+        try:
+            group = self._current_group()
+            ids = self._start_ids()
+            if not ids:
+                QMessageBox.information(
+                    self, "没有选中测试项",
+                    f"当前分组「{group or '—'}」里没有勾选的测试项。")
+                return
+            if not self._confirm_start(group, ids):
+                self._append_log("warn", "框架", "操作员取消开始测试。")
+                return
+            test_item = self._resolve_test_item(ids)
+            self.test_session = None
+            self._pending_ids = list(ids)
+            self._set_busy(True)
+            self._append_log("info", "框架",
+                             f"起始分组：{group}（{len(ids)} 项）")
+            self._append_log("info", "框架",
+                             f"创建测试会话（testItem={test_item}）…")
+            gate = SessionGate(self.client, self.cfg, self.session.token,
+                               test_item, self.cfg.product_model)
+            self.gate = gate
+            gate.sig_ready.connect(self._on_session_ready)
+            gate.sig_failed.connect(self._on_session_failed)
+            gate.sig_note.connect(
+                lambda text: self._append_log("warn", "会话", text))
+            gate.finished.connect(self._on_gate_finished)
+            gate.start()
+        finally:
+            self._starting = False
+            self._apply_button_state()
 
     def _resolve_test_item(self, ids: List[str]) -> str:
         for item_id in ids:
@@ -791,7 +831,7 @@ class MainWindow(QMainWindow):
         演示/离线验证连测试都开不了。所以「开始/刷新/排序」与「维护」分开判。
         """
         ui_idle = (not self._busy and not self._maintenance_running
-                   and not self._closing)
+                   and not self._closing and not self._starting)
         hw_idle = ui_idle and not bool(getattr(self.cfg, "fake", False))
         for widget in (self.btn_start, self.btn_refresh, self.btn_all,
                        self.btn_none, self.btn_up, self.btn_down):

@@ -74,11 +74,6 @@ def run(ctx):
 
     ctx.info(f"点位 {len(poses)} 个，每点零重力保持 {hold:g}s，"
              f"采样 {hz:g} Hz，判定线 {fail:g}°")
-    if not ctx.confirm(
-            f"将依次 movej 到 {len(poses)} 个点位，进零重力保持 {hold:g}s。"
-            "确认活动范围内无人、无障碍？", default=True):
-        return ctx.fail("操作员取消零重力测试")
-
     results = []
     failures = []
     with hw.arm_session(ctx, enable=True) as arm:

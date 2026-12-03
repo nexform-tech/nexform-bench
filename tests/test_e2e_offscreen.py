@@ -49,6 +49,7 @@ def test_full_run_then_upload(qt_app, tmp_path):
         try:
             window = MainWindow(cfg, session, client,
                                 uploader=uploader, outbox=outbox, fake=True)
+            window.ask_start_confirmation = False
             window.checked = {"demo.hello", "demo.finalizer"}
             window._render_table()
             # 开始测试只跑当前 Tab 页；这两个都在 demo 页。
@@ -118,6 +119,7 @@ def test_gui_full_run_with_fake_sdk(qt_app, tmp_path, monkeypatch):
         try:
             window = MainWindow(cfg, session, client,
                                 uploader=uploader, outbox=outbox, fake=False)
+            window.ask_start_confirmation = False
             # 开始测试只跑当前 Tab 页；这里验证整臂页。
             arm_ids = [i for i in REAL_ITEMS if window._group_of(i) == "arm"]
             window.checked = set(arm_ids)

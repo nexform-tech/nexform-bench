@@ -40,10 +40,6 @@ def run(ctx):
     delay = float(cfg.get("estop_delay_s") or 0.4)
     speed = float(cfg.get("speed") or 0.2)
 
-    if not ctx.confirm(f"将在 J{joint} 上动作 {motion:g} rad 后触发急停，"
-                       "确认物理急停可达、活动范围内无人？"):
-        return ctx.fail("操作员取消急停测试")
-
     with hw.arm_session(ctx, enable=True) as arm:
         q0 = hw.q_of(arm)
         target = list(q0)

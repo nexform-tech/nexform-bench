@@ -34,9 +34,6 @@ def run(ctx):
     move_s = float(cfg.get("move_s") or 1.0)
     max_temp = float(ctx.criteria("max_temp_c", 80.0))
 
-    if not ctx.confirm(f"电机将动作 {move_rad:g} rad，确认转子无负载/周边安全？"):
-        return ctx.fail("操作员取消电机动作")
-
     with hw.motor_bus(ctx) as (controller, motor):
         for _ in range(20):
             if controller.poll(0.1) is not None:

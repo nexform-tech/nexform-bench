@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 
 from PyQt5.QtCore import Qt  # noqa: E402
+from PyQt5.QtWidgets import QMessageBox  # noqa: E402
 
 from nexform_bench.app.main_window import MainWindow  # noqa: E402
 from nexform_bench.config import load_config  # noqa: E402
@@ -123,6 +124,31 @@ def test_items_allow_marks_other_groups_disabled(qt_app):
     assert window._is_disabled("demo.hello")
     assert not window._is_disabled("arm.pretest")
     assert "items_allow" in window._disabled_reason("demo.hello")
+
+
+def test_start_asks_environment_once_and_can_be_cancelled(qt_app, monkeypatch):
+    cfg = load_config()
+    cfg.items_allow = []
+    window = MainWindow(cfg, _session(), None)
+    asked = []
+    enabled_in_dialog = []
+
+    def _question(_parent, title, text, *_args):
+        asked.append((title, text))
+        enabled_in_dialog.append(window.btn_start.isEnabled())
+        return QMessageBox.No
+
+    monkeypatch.setattr(QMessageBox, "question", _question)
+    window._on_start()
+
+    assert len(asked) == 1, "开始测试只应提醒一次"
+    title, text = asked[0]
+    assert title == "开始测试"
+    assert "急停" in text and "无障碍" in text
+    # 确认框出现时按钮已经变灰，不能再点第二次。
+    assert enabled_in_dialog == [False]
+    assert not window._busy, "取消后不应开始运行"
+    assert window.btn_start.isEnabled(), "取消后按钮应恢复"
 
 
 def test_start_runs_only_the_current_tab(qt_app):

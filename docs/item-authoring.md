@@ -116,7 +116,7 @@ with hw.arm_session(ctx, enable=True) as arm:
 
 1. Do **not** disable the arm at item end; the finalizer owns homing and holding.
 2. Prefer gravity-neutral joints (J1) for e-stop tests.
-3. Ask the operator before motion; dangerous actions (flash writes, sector erase) need their own confirmation.
+3. The host asks **once when the run starts** (area clear, arm fixed, e-stop at hand). Items should not repeat that. Irreversible or destructive actions (flash writes, sector erase, motor zero) still need their own confirmation.
 4. Use `ctx.sleep`, never `time.sleep`, for long waits.
 5. Callbacks must be idempotent and must not block.
 
