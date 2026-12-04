@@ -195,6 +195,8 @@ class Arm:
         self._mode = 0
         self._limits = (list(_QMIN), list(_QMAX))
         self.zero_g_active_flag = False
+        #: 0x26 前馈/补偿向量（7=gravity_scale，16=drag_gain）
+        self._ff = {7: [1.0] * 7, 16: [0.6] * 7}
 
     # ── 生命周期 ────────────────────────────────────────────────────────────
     def connect(self, port=None):
@@ -278,6 +280,15 @@ class Arm:
     def get_tcp(self, timeout=0.6):
         return Msg((self._q[0] * 100.0, self._q[1] * 100.0,
                     self._q[2] * 100.0, 0.0, 0.0, 0.0))
+
+    # ── 0x26 前馈/补偿向量 ──────────────────────────────────────────────────
+    def get_ff_vec(self, item, timeout=1.0):
+        return Msg(list(self._ff.get(int(item), [0.0] * 7)))
+
+    def set_ff_vec(self, item, values):
+        if len(values) != 7:
+            raise ValueError("set_ff_vec 需 7 值")
+        self._ff[int(item)] = [float(v) for v in values]
 
     def license(self, timeout=1.0):
         return LicenseInfo()
