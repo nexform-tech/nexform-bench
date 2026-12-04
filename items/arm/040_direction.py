@@ -146,12 +146,12 @@ def run(ctx):
     axis_tol = float(ctx.criteria("imu_axis_tol_deg", 60.0))
     ratio_min = float(ctx.criteria("imu_travel_ratio_min", 0.5))
     ratio_max = float(ctx.criteria("imu_travel_ratio_max", 1.6))
-    calibrate = bool(ctx.criteria("imu_calibrate", False))
+    do_calibrate = bool(ctx.criteria("imu_calibrate", False))
     human = bool(ctx.criteria("human_verdict", False))
     max_retries = int(ctx.criteria("max_retries", 2))
     cal_speed = float(ctx.criteria("cal_speed", 0.0)) or speed
     imu_cfg = hw.section("imu")
-    imu_enabled = bool(imu_cfg.get("enabled")) or calibrate
+    imu_enabled = bool(imu_cfg.get("enabled")) or do_calibrate
     cal_file = str(imu_cfg.get("cal_file") or "var/imu_mount.json")
 
     reader = None
@@ -163,7 +163,7 @@ def run(ctx):
                 log=lambda text, level="info": ctx.log(str(text), level),
             ).open()
             reader.read_mode(attempts=2)
-            if not calibrate:
+            if not do_calibrate:
                 mount = load_mount(cal_file, log=ctx.log)
                 ctx.info(f"IMU 标定来源：{mount['source']}（gap={mount['gap']:.1f}）")
         except Exception as exc:                 # noqa: BLE001
@@ -201,7 +201,7 @@ def run(ctx):
                 ctx.warn(f"读取板子 UID 失败：{exc.__class__.__name__}: {exc}")
 
             cal_target = None
-            if calibrate:
+            if do_calibrate:
                 raw_cal = imu_cfg.get("cal_q_deg") or DEFAULT_CAL_Q_DEG
                 try:
                     if isinstance(raw_cal, (list, tuple)):
@@ -267,7 +267,7 @@ def run(ctx):
                             and float(imu_v.get("ratio", 0.0)) >= ratio_min
                             and float(imu_v.get("ratio", 0.0)) <= ratio_max
                             and float(imu_v.get("axis_err_deg", 180.0)) <= axis_tol)
-                    elif reader is not None and calibrate:
+                    elif reader is not None and do_calibrate:
                         rec = imu_recs.setdefault(index, {})
                         rec.update(step_rad=float(delta), q_before=list(before),
                                    snap_before=snap_b, snap_after=snap_a,
@@ -317,7 +317,7 @@ def run(ctx):
                     break
 
             cal = None
-            if calibrate:
+            if do_calibrate:
                 cal = calibrate(imu_recs, log=ctx.log)
                 if cal.get("ok"):
                     saved = save_mount(
@@ -356,21 +356,21 @@ def run(ctx):
                 ctx.warn(f"收尾回起始位形失败：{exc.__class__.__name__}: {exc}")
 
         failures = [f"J{r['joint']}" for r in rows if not r["ok"]]
-        if calibrate and not (cal and cal.get("ok")):
+        if do_calibrate and not (cal and cal.get("ok")):
             failures.append("IMU 标定")
         data = {"rows": rows, "calibration": cal,
                 "uid": uid_info.get("uid", ""),
                 "imu_enabled": bool(imu_enabled), "imu_used": bool(imu_used)}
         if imu_used:
             imu_mode = "verdict"
-        elif calibrate:
+        elif do_calibrate:
             imu_mode = "calibrate"
         else:
             imu_mode = "encoder_only"
         data["imu_mode"] = imu_mode
         if failures:
             return ctx.fail("未通过：" + "、".join(failures), data=data)
-        if calibrate:
+        if do_calibrate:
             detail = "全部方向正确（编码器 + IMU 安装标定）"
         elif imu_used:
             detail = "全部方向正确（含 IMU）"

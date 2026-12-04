@@ -28,11 +28,15 @@ if str(ITEMS) not in sys.path:
 CAL_Q_DEG = "0,15,15,-15,15,10,15"
 
 
-def _load_item():
+def _load_item(imu=None):
     spec = importlib.util.spec_from_file_location(
         "bench_item_direction", ITEMS / "arm" / "040_direction.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    if imu is not None:
+        for name in dir(imu):
+            if not name.startswith("_"):
+                setattr(module, name, getattr(imu, name))
     return module
 
 
@@ -213,8 +217,9 @@ def _fake_imu_module(*, open_error=None, calibrate_recs=None):
 
 @pytest.fixture
 def direction_env(monkeypatch):
-    from _common import bench_hw, direction
+    from _common import bench_hw
 
+    item = _load_item()
     state = {
         "config": {
             "arm": {"speed": 0.2, "step_rad": 0.05},
@@ -235,24 +240,17 @@ def direction_env(monkeypatch):
 
     monkeypatch.setattr(bench_hw, "section", _section)
     monkeypatch.setattr(bench_hw, "arm_session", _session)
-    state["limits"] = (list(direction.FW_QMIN), list(direction.FW_QMAX))
+    state["limits"] = (list(item.FW_QMIN), list(item.FW_QMAX))
     state["arm"] = FakeArm([0.0] * 7, state["limits"])
     return state
-
-
-def _install_imu(monkeypatch, module):
-    package = importlib.import_module("_common")
-    monkeypatch.setitem(sys.modules, "_common.imu", module)
-    monkeypatch.setattr(package, "imu", module, raising=False)
 
 
 def test_calibration_samples_at_cal_pose_then_returns_to_start(
         direction_env, monkeypatch):
     """#13：标定逐轴采样用 `_cal_pose` 后的实测位形，不能再回 q0。"""
     recs = direction_env["calibrate_recs"]
-    _install_imu(monkeypatch, _fake_imu_module(calibrate_recs=recs))
 
-    item = _load_item()
+    item = _load_item(_fake_imu_module(calibrate_recs=recs))
     ctx = FakeCtx({"imu_calibrate": True, "settle_s": 0.0,
                    "crosstalk_tol_deg": 5.0, "max_retries": 0})
     item.run(ctx)
@@ -283,10 +281,9 @@ def test_calibration_samples_at_cal_pose_then_returns_to_start(
 
 def test_imu_disabled_marks_encoder_only(direction_env, monkeypatch):
     """#11：imu.enabled=false 时结果明确标注仅编码器判据。"""
-    _install_imu(monkeypatch, _fake_imu_module())
     direction_env["config"]["imu"]["enabled"] = False
 
-    item = _load_item()
+    item = _load_item(_fake_imu_module())
     ctx = FakeCtx({"settle_s": 0.0, "crosstalk_tol_deg": 5.0})
     item.run(ctx)
 
@@ -302,10 +299,9 @@ def test_imu_disabled_marks_encoder_only(direction_env, monkeypatch):
 
 def test_imu_enabled_uses_verdict(direction_env, monkeypatch):
     """#11：imu.enabled=true 时 IMU 参与判定，结果标记含 IMU。"""
-    _install_imu(monkeypatch, _fake_imu_module())
     direction_env["config"]["imu"]["enabled"] = True
 
-    item = _load_item()
+    item = _load_item(_fake_imu_module())
     ctx = FakeCtx({"settle_s": 0.0, "crosstalk_tol_deg": 5.0})
     item.run(ctx)
 
@@ -320,11 +316,10 @@ def test_imu_enabled_uses_verdict(direction_env, monkeypatch):
 
 def test_imu_enabled_but_unavailable_fails(direction_env, monkeypatch):
     """#11：enabled=true 但 IMU 打不开时直接失败，不静默退化。"""
-    _install_imu(monkeypatch, _fake_imu_module(
-        open_error=RuntimeError("no device")))
     direction_env["config"]["imu"]["enabled"] = True
 
-    item = _load_item()
+    item = _load_item(_fake_imu_module(
+        open_error=RuntimeError("no device")))
     ctx = FakeCtx({"settle_s": 0.0, "crosstalk_tol_deg": 5.0})
     item.run(ctx)
 
