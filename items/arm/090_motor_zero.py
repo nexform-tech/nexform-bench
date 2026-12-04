@@ -16,7 +16,9 @@
 2. 固件 0x0C 要求整臂失能；重力关节在失能瞬间会下垂。写零后本项会重新使能，
    不把臂留在失能状态。
 3. 全程不得调用 ``0x25``：软限位放宽只在 RAM，复位/断电回 Flash 原值。
-4. J4 单侧参考：撞**正向**限位后往回退 ``backoff_deg`` 作为 q=0。
+4. J4 单侧参考：撞**正向**限位后往回退 ``j4_backoff_deg``（默认 4°，
+   其它轴 ``backoff_deg`` 默认 2°）作为 q=0。J4 正侧挡块名义只有约 2°，
+   按 2° 退让后现场反馈零点仍偏歪，故多收 2°；两项都可用判据覆盖。
 """
 import math
 import time
@@ -36,6 +38,8 @@ ITEM = {
         "seek_kp": 0.0,          # 0 = 按轴查表
         "tau_seek": 0.0,         # 0 = 按轴查表
         "backoff_deg": 2.0,
+        #: J4 单侧参考的退让角（度）：正侧名义行程仅 ~2°，再往内收 2°。
+        "j4_backoff_deg": 4.0,
         "v_seek": 0.12,
         "stall_s": 0.5,
         "seek_timeout_s": 60.0,
@@ -89,6 +93,14 @@ def _parse_axes(raw) -> list:
     if bad or not axes:
         raise ValueError(f"关节号非法：{axes}")
     return axes
+
+
+def _backoff_deg(axis: int, criteria: dict) -> float:
+    """单侧参考轴的退让角（度）：J4 用 ``j4_backoff_deg``，其它轴用 ``backoff_deg``。"""
+    if axis == 4:
+        return float(criteria.get("j4_backoff_deg",
+                                  criteria.get("backoff_deg", 2.0)))
+    return float(criteria.get("backoff_deg", 2.0))
 
 
 def _firmware_version(arm) -> tuple:
@@ -236,7 +248,7 @@ def _run_axis(ctx, arm, axis, criteria):
     coverage_min = float(criteria.get("coverage_min", 0.85))
     verify_tol = float(criteria.get("verify_tol", 0.02))
     seek_only = bool(criteria.get("seek_only", False))
-    backoff = math.radians(float(criteria.get("backoff_deg", 2.0)))
+    backoff = math.radians(_backoff_deg(axis, criteria))
     drive_rate = float(criteria.get("drive_rate", 0.15))
 
     ctx.info(f"===== J{axis}：挡块 [{lo:+.4f}, {hi:+.4f}]，方向 {sides}，"
@@ -326,7 +338,7 @@ def _run_axis(ctx, arm, axis, criteria):
             q_zero = q_stops[side] - side * backoff
             ctx.info(f"  单侧参考（{'+' if side > 0 else '−'} 挡）："
                      f"q_stop={q_stops[side]:+.4f}，往里退 "
-                     f"{criteria.get('backoff_deg', 2.0):g}° → q_zero={q_zero:+.4f}")
+                     f"{math.degrees(backoff):g}° → q_zero={q_zero:+.4f}")
         ctx.ok(f"  q_zero = {q_zero:+.4f} rad（当前坐标系下）")
 
         ctx.info(f"J{axis} 开到 q_zero={q_zero:+.4f} …")
