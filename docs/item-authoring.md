@@ -32,7 +32,6 @@ items/
 | `requires` | no | Resource declaration (e.g. `["stm32"]`) |
 | `description` | no | Tooltip |
 | `timeout_s` | no | Per-item timeout; on expiry safety callbacks fire and the run aborts |
-| `test_item` | no | Server `testItem` this item maps to on upload |
 | `criteria` | no | Criterion defaults: name → value |
 | `manual_judgement` | no | Whether the item depends on operator judgement (metadata only) |
 

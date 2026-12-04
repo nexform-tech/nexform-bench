@@ -56,7 +56,7 @@ NexForm Bench 是 NexForm 产品体系的出厂测试台。它让操作员登录
 ## 测试项契约
 
 - 顶层 `ITEM`：`id` / `title` / 可选 `domain` / `order` / `requires` /
-  `timeout_s` / `test_item` / `criteria` / `description`。
+  `timeout_s` / `criteria` / `description`。
 - `run(ctx)`：返回 `ItemResult`（`ctx.pass_` / `ctx.fail` / `ctx.skip`），或抛异常。
 - `ctx` 提供：日志、进度、人工确认、可中断等待、判据读取、跨项产物、安全回调。
 - **禁止**：顶层碰硬件、import PyQt5、在收尾时失能机械臂。

@@ -32,7 +32,6 @@ items/
 | `requires` | 否 | 资源声明（如 `["stm32"]`），用于说明与后续调度 |
 | `description` | 否 | 界面提示 |
 | `timeout_s` | 否 | 单项超时；超时立即触发安全回调并中止整轮 |
-| `test_item` | 否 | 上传时映射到哪个服务端 `testItem` |
 | `criteria` | 否 | 判据默认值，字典：判据名 → 默认值 |
 | `manual_judgement` | 否 | 是否依赖人工判定（仅元信息） |
 

@@ -139,6 +139,7 @@ def test_start_asks_environment_once_and_can_be_cancelled(qt_app, monkeypatch):
         return QMessageBox.No
 
     monkeypatch.setattr(QMessageBox, "question", _question)
+    window.serial_edit.setText("SN-TEST")
     window._on_start()
 
     assert len(asked) == 1, "开始测试只应提醒一次"
@@ -149,6 +150,22 @@ def test_start_asks_environment_once_and_can_be_cancelled(qt_app, monkeypatch):
     assert enabled_in_dialog == [False]
     assert not window._busy, "取消后不应开始运行"
     assert window.btn_start.isEnabled(), "取消后按钮应恢复"
+
+
+def test_start_requires_arm_serial(qt_app, monkeypatch):
+    cfg = load_config()
+    cfg.items_allow = []
+    window = MainWindow(cfg, _session(), None)
+    warnings = []
+    monkeypatch.setattr(QMessageBox, "warning",
+                        staticmethod(lambda *args, **kwargs: warnings.append(args)))
+    window.serial_edit.clear()
+    window._on_start()
+
+    assert warnings, "没有机械臂编号时应提示"
+    assert "机械臂编号" in str(warnings[0])
+    assert not window._busy, "没有编号不应开始运行"
+    assert window.btn_start.isEnabled()
 
 
 def test_start_runs_only_the_current_tab(qt_app):

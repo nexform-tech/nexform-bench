@@ -51,6 +51,7 @@ def test_full_run_then_upload(qt_app, tmp_path):
             window = MainWindow(cfg, session, client,
                                 uploader=uploader, outbox=outbox, fake=True)
             window.ask_start_confirmation = False
+            window.serial_edit.setText("SN-E2E")
             window.checked = {"demo.hello", "demo.finalizer"}
             window._render_table()
             # 开始测试只跑当前 Tab 页；这两个都在 demo 页。
@@ -62,6 +63,7 @@ def test_full_run_then_upload(qt_app, tmp_path):
             record = json.loads(
                 (window.run_dir / "run.json").read_text(encoding="utf-8"))
             assert record["result"] == "pass"
+            assert record["device_serial"] == "SN-E2E"
             assert record["item_ids"] == ["demo.hello", "demo.finalizer"]
             assert record["scripts"][0].endswith("010_hello.py")
             # 上传 ID 必须是 UUID（服务端契约），与本地 run_id 解耦。
@@ -121,6 +123,7 @@ def test_gui_full_run_with_fake_sdk(qt_app, tmp_path, monkeypatch):
             window = MainWindow(cfg, session, client,
                                 uploader=uploader, outbox=outbox, fake=False)
             window.ask_start_confirmation = False
+            window.serial_edit.setText("SN-E2E-ARM")
             # 开始测试只跑当前 Tab 页；这里验证整臂页。
             arm_ids = [i for i in REAL_ITEMS if window._group_of(i) == "arm"]
             window.checked = set(arm_ids)
@@ -133,6 +136,9 @@ def test_gui_full_run_with_fake_sdk(qt_app, tmp_path, monkeypatch):
             record = json.loads(
                 (window.run_dir / "run.json").read_text(encoding="utf-8"))
             assert record["result"] == "pass"
+            assert record["device_serial"] == "SN-E2E-ARM"
+            # 整轮只有配置里的一个 testItem；会话与上传共用该值。
+            assert record["test_item"] == "arm.full.bare"
             assert len(record["items"]) == len(start_ids)
             statuses = {item["status"] for item in record["items"]}
             assert statuses <= {"pass", "skip"}, statuses

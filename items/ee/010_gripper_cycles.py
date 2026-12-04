@@ -9,7 +9,6 @@ ITEM = {
     "requires": ["gripper"],
     "description": "LiteGrip 满行程开/关 N 次，记录实际行程。",
     "timeout_s": 180,
-    "test_item": "end_effector.gripper",
     "criteria": {
         "cycles": 5,
         # 0 = 只记录行程不判阈值；真机标定后填。

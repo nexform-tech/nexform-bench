@@ -9,6 +9,7 @@ This repository is a clean rewrite of [`litearm-production-host`](https://github
 ## Implemented
 
 - **Login**: reuses the proven `/api/v1` client, login dialog and local mock server.
+- **Arm serial**: each run requires an arm serial number, typed manually or entered with a barcode scanner (the scanner acts as a keyboard); the number is written to `run.json`, the index, the upload metadata and run history.
 - **Select scripts**: check the items to run; each script directory becomes its own **tab** (dynamic groups, tab name = directory name; no hard-coded groups). **Start runs only the checked items in the current tab**; every tab starts with all enabled items checked. Items marked not enabled stay unchecked by default, but the operator can tick their checkbox to force them into this run. **Select all / deselect all** apply to every tab; select all also ticks not-enabled items (as manual enable).
 - **Ordering**: move items up/down; row order is execution order.
 - **Runner**: one subprocess per run; an item exception fails only that item, while timeout/stop/e-stop aborts the run and fires safety callbacks.
@@ -85,7 +86,6 @@ ITEM = {
     "requires": ["stm32"],
     "description": "Trigger an e-stop during motion; check latch and settling.",
     "timeout_s": 120,
-    "test_item": "arm.full.bare",
     "criteria": {"tail_eps": 0.01},
 }
 

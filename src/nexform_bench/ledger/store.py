@@ -108,7 +108,8 @@ def gzip_file(path) -> tuple[bytes, str, int, int]:
 def build_record(*, run_id: str, session, cfg, outcome: dict,
                  client_log_id: str = "", client_session_id: str = "",
                  test_session_id: str = "", started_at: str = "",
-                 ended_at: str = "", console_path: str = "") -> dict:
+                 ended_at: str = "", device_serial: str = "",
+                 console_path: str = "") -> dict:
     items = list(outcome.get("items") or [])
     started = started_at or str(outcome.get("started_at") or now_iso())
     ended = ended_at or str(outcome.get("ended_at") or now_iso())
@@ -124,7 +125,9 @@ def build_record(*, run_id: str, session, cfg, outcome: dict,
         "tester_name": str(getattr(session, "display_name", "") or ""),
         "host_id": str(getattr(cfg, "host_id", "") or ""),
         "product_model": str(getattr(cfg, "product_model", "") or ""),
-        "device_serial": str(getattr(cfg, "device_serial", "") or "unknown"),
+        "device_serial": str(device_serial
+                             or getattr(cfg, "device_serial", "")
+                             or "unknown"),
         "software_version": cfg.software_version(),
         "profile": str(getattr(cfg, "profile", "") or ""),
         "fake": bool(getattr(cfg, "fake", False)),

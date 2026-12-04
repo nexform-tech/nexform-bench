@@ -14,7 +14,6 @@ ITEM = {
     "requires": ["hand"],
     "description": "L6/O6 握拳→张开 N 次，记录每次角度快照。",
     "timeout_s": 180,
-    "test_item": "end_effector.hand",
     "criteria": {"cycles": 5},
 }
 

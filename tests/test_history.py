@@ -7,9 +7,10 @@ from nexform_bench.config import load_config
 from nexform_bench.ledger import store
 
 
-def _row(run_id, date, item, script, result="pass"):
+def _row(run_id, date, item, script, result="pass", serial="SN-A"):
     return {
         "date": date,
+        "device_serial": serial,
         "run_id": run_id,
         "ts": f"{date}T10:00:00+08:00",
         "tester": "tester",
@@ -27,7 +28,8 @@ def test_history_filters(tmp_path, qt_app):
     store.append_index(cfg, _row("a", "2026-11-28", "arm.home",
                                  "/x/020_home.py"))
     store.append_index(cfg, _row("b", "2026-11-29", "arm.estop",
-                                 "/x/030_estop.py", result="fail"))
+                                 "/x/030_estop.py", result="fail",
+                                 serial="SN-B"))
 
     dialog = HistoryDialog(cfg)
     assert {r["run_id"] for r in dialog.visible_rows} == {"a", "b"}
@@ -47,6 +49,10 @@ def test_history_filters(tmp_path, qt_app):
     dialog.cb_item.setCurrentText("全部")
     dialog.cb_result.setCurrentText("失败")
     assert [r["run_id"] for r in dialog.visible_rows] == ["b"]
+
+    dialog.cb_result.setCurrentText("全部")
+    dialog.ed_serial.setText("sn-a")
+    assert [r["run_id"] for r in dialog.visible_rows] == ["a"]
 
 
 def test_run_dir_falls_back_to_date_run_id(tmp_path):

@@ -17,16 +17,16 @@ from PyQt5.QtCore import QThread, Qt, QUrl, pyqtSignal
 from PyQt5.QtGui import QColor, QDesktopServices, QKeySequence, QTextCursor
 from PyQt5.QtWidgets import (
     QAbstractItemView, QApplication, QHBoxLayout, QHeaderView, QLabel,
-    QMainWindow, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton,
-    QShortcut, QSplitter, QTabWidget, QTableWidget, QTableWidgetItem,
-    QVBoxLayout, QWidget,
+    QLineEdit, QMainWindow, QMessageBox, QPlainTextEdit, QProgressBar,
+    QPushButton, QShortcut, QSplitter, QTabWidget, QTableWidget,
+    QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 from ..ledger import store
 from ..maintenance import ACTIONS, read_snapshot, run_action
 
 from ..server.gate import SessionGate
-from ..server.payloads import build_metadata, default_test_item
+from ..server.payloads import build_metadata
 from .fault_page import FaultPage
 from .run_client import RunClient, list_items
 
@@ -105,6 +105,14 @@ class SnapshotWorker(QThread):
                 False, f"读取失败：{exc.__class__.__name__}: {exc}", {})
 
 
+class SerialLineEdit(QLineEdit):
+    """机械臂编号输入框：获得焦点即全选，扫码时直接覆盖旧值。"""
+
+    def focusInEvent(self, event) -> None:
+        super().focusInEvent(event)
+        self.selectAll()
+
+
 class MainWindow(QMainWindow):
     def __init__(self, cfg, session, client, *, uploader=None, outbox=None,
                  fake=None):
@@ -132,6 +140,8 @@ class MainWindow(QMainWindow):
         self.run_dir: Optional[Path] = None
         self.console = None
         self.expected_ids: List[str] = []
+        #: 本轮机械臂编号：开始时从输入框取一次，写进记录与上传。
+        self.run_serial = ""
         self.outcome: Optional[dict] = None
         self._run_end_seen = False
         self._run_done = False
@@ -234,6 +244,19 @@ class MainWindow(QMainWindow):
         self.btn_down.clicked.connect(lambda: self._move_selected(1))
         tools.addWidget(self.btn_down)
         tools.addSpacing(12)
+        tools.addWidget(QLabel("机械臂编号"))
+        self.serial_edit = SerialLineEdit()
+        self.serial_edit.setPlaceholderText("扫码或手工输入")
+        self.serial_edit.setToolTip(
+            "每次测试的日志都归属这个编号。可用扫码枪（相当于键盘输入）或手工录入；"
+            "获得焦点时会全选旧值，扫码直接覆盖。")
+        self.serial_edit.setFixedWidth(220)
+        self.serial_edit.setMaxLength(64)
+        seed = str(getattr(self.cfg, "device_serial", "") or "").strip()
+        if seed and seed != "unknown":
+            self.serial_edit.setText(seed)
+        tools.addWidget(self.serial_edit)
+        tools.addSpacing(12)
         self.btn_start = QPushButton("开始测试")
         self.btn_start.setStyleSheet(
             "background:#1a7f37;color:white;font-weight:bold;padding:3px 14px;")
@@ -314,6 +337,18 @@ class MainWindow(QMainWindow):
         shortcut.setContext(Qt.ApplicationShortcut)
         shortcut.activated.connect(self._on_estop)
         self.estop_shortcut = shortcut
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        if not getattr(self, "_serial_focused", False):
+            self._serial_focused = True
+            self._focus_serial()
+
+    def _focus_serial(self) -> None:
+        """让扫码枪直接输入到编号框；旧值全选，扫码即覆盖。"""
+        if self.serial_edit.isEnabled():
+            self.serial_edit.setFocus()
+            self.serial_edit.selectAll()
 
     # ── 测试项清单 ──────────────────────────────────────────────────────────
     def _refresh_items(self, *_args) -> None:
@@ -673,10 +708,20 @@ class MainWindow(QMainWindow):
                     self, "没有选中测试项",
                     f"当前分组「{group or '—'}」里没有勾选的测试项。")
                 return
+            serial = self.serial_edit.text().strip()
+            if not serial:
+                QMessageBox.warning(
+                    self, "缺少机械臂编号",
+                    "请先扫码或手工输入机械臂编号，再开始测试。")
+                self.serial_edit.setFocus()
+                return
+            self.run_serial = serial
+            self.serial_edit.setText(serial)
+            self._append_log("info", "框架", f"机械臂编号：{serial}")
             if not self._confirm_start(group, ids):
                 self._append_log("warn", "框架", "操作员取消开始测试。")
                 return
-            test_item = self._resolve_test_item(ids)
+            test_item = str(self.cfg.server_test_item or "")
             self.test_session = None
             self._pending_ids = list(ids)
             self._set_busy(True)
@@ -697,13 +742,6 @@ class MainWindow(QMainWindow):
             self._starting = False
             self._apply_button_state()
 
-    def _resolve_test_item(self, ids: List[str]) -> str:
-        for item_id in ids:
-            value = str(self.specs.get(item_id, {}).get("test_item") or "").strip()
-            if value:
-                return value
-        return str(self.cfg.server_default_test_item or "bench.run")
-
     def _on_session_ready(self, session) -> None:
         if self._closing:
             return
@@ -718,6 +756,7 @@ class MainWindow(QMainWindow):
         self._append_log("error", "会话", str(message))
         QMessageBox.critical(self, "无法开始测试", str(message))
         self._set_busy(False)
+        self._focus_serial()
 
     def _on_gate_finished(self) -> None:
         self.gate = None
@@ -755,7 +794,7 @@ class MainWindow(QMainWindow):
             f"# NexForm Bench 运行 {run_id}\n"
             f"# 上传 ID {self.client_log_id}\n"
             f"# 日期 {started_at}  台架 {self.cfg.host_id}  "
-            f"操作员 {self.session.username}\n"
+            f"机械臂 {self.run_serial}  操作员 {self.session.username}\n"
             f"# 测试项 {', '.join(ids)}\n")
 
         self.log_view.clear()
@@ -806,6 +845,7 @@ class MainWindow(QMainWindow):
         self._finalize(outcome)
         self.run_client = None
         self._set_busy(False)
+        self._focus_serial()
 
     def _on_stop(self) -> None:
         if not self._busy or self.run_client is None:
@@ -834,7 +874,8 @@ class MainWindow(QMainWindow):
                    and not self._closing and not self._starting)
         hw_idle = ui_idle and not bool(getattr(self.cfg, "fake", False))
         for widget in (self.btn_start, self.btn_refresh, self.btn_all,
-                       self.btn_none, self.btn_up, self.btn_down):
+                       self.btn_none, self.btn_up, self.btn_down,
+                       self.serial_edit):
             widget.setEnabled(ui_idle)
         for widget in (self.btn_clear_faults, self.btn_reset_faults):
             widget.setEnabled(hw_idle)
@@ -1042,10 +1083,12 @@ class MainWindow(QMainWindow):
                                         "test_session_id", "") or ""),
             started_at=str(outcome.get("started_at") or ""),
             ended_at=str(outcome.get("ended_at") or ""),
+            device_serial=str(self.run_serial or ""),
             console_path=str(self.run_dir / "console.log"),
         )
         record["run_dir"] = str(self.run_dir)
-        record["test_item"] = default_test_item(self.cfg, record)
+        # 会话与上传共用配置里的同一个 testItem（服务端逐字比对）。
+        record["test_item"] = str(self.cfg.server_test_item or "")
         store.atomic_json(self.run_dir / "run.json", record)
         store.append_index(self.cfg, store.index_entry(record))
 
