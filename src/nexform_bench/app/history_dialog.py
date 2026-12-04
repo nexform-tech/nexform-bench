@@ -49,6 +49,13 @@ class HistoryDialog(QDialog):
         self.ed_date.textChanged.connect(self._apply_filters)
         filters.addWidget(self.ed_date)
 
+        filters.addWidget(QLabel("机械臂"))
+        self.ed_serial = QLineEdit()
+        self.ed_serial.setPlaceholderText("编号片段（留空 = 全部）")
+        self.ed_serial.setFixedWidth(160)
+        self.ed_serial.textChanged.connect(self._apply_filters)
+        filters.addWidget(self.ed_serial)
+
         filters.addWidget(QLabel("测试项"))
         self.cb_item = QComboBox()
         self.cb_item.addItem("全部")
@@ -69,22 +76,19 @@ class HistoryDialog(QDialog):
         filters.addWidget(self.cb_result)
         outer.addLayout(filters)
 
-        self.table = QTableWidget(0, 7)
+        self.table = QTableWidget(0, 8)
         self.table.setHorizontalHeaderLabels(
-            ["时间", "运行", "操作员", "结果", "台架", "测试项", "脚本"])
+            ["时间", "机械臂", "运行", "操作员", "结果", "台架", "测试项", "脚本"])
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SingleSelection)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.verticalHeader().setVisible(False)
         header = self.table.horizontalHeader()
-        header.setSectionResizeMode(0, QHeaderView.ResizeToContents)
-        header.setSectionResizeMode(1, QHeaderView.ResizeToContents)
-        header.setSectionResizeMode(2, QHeaderView.ResizeToContents)
-        header.setSectionResizeMode(3, QHeaderView.ResizeToContents)
-        header.setSectionResizeMode(4, QHeaderView.ResizeToContents)
-        header.setSectionResizeMode(5, QHeaderView.Interactive)
-        header.setSectionResizeMode(6, QHeaderView.Stretch)
-        self.table.setColumnWidth(5, 220)
+        for column in range(6):
+            header.setSectionResizeMode(column, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(6, QHeaderView.Interactive)
+        header.setSectionResizeMode(7, QHeaderView.Stretch)
+        self.table.setColumnWidth(6, 220)
         self.table.itemDoubleClicked.connect(lambda _item: self._open_run_dir())
         outer.addWidget(self.table, 1)
 
@@ -124,12 +128,15 @@ class HistoryDialog(QDialog):
 
     def _apply_filters(self, *_args) -> None:
         date = self.ed_date.text().strip()
+        serial = self.ed_serial.text().strip().lower()
         script = self.ed_script.text().strip().lower()
         item = self.cb_item.currentText()
         result = self.cb_result.currentText()
         rows = []
         for row in self.rows:
             if date and date not in str(row.get("date") or ""):
+                continue
+            if serial and serial not in str(row.get("device_serial") or "").lower():
                 continue
             if item and item != "全部" and item not in (row.get("item_ids") or []):
                 continue
@@ -151,6 +158,7 @@ class HistoryDialog(QDialog):
             result = str(row.get("result") or "")
             cells = [
                 str(row.get("ts") or ""),
+                str(row.get("device_serial") or ""),
                 str(row.get("run_id") or ""),
                 str(row.get("tester") or ""),
                 RESULT_TEXT.get(result, result or "?"),
@@ -161,8 +169,8 @@ class HistoryDialog(QDialog):
             for column, text in enumerate(cells):
                 cell = QTableWidgetItem(text)
                 cell.setToolTip("\n".join(str(p) for p in (row.get("scripts") or []))
-                                if column == 6 else text)
-                if column == 3:
+                                if column == 7 else text)
+                if column == 4:
                     color = RESULT_COLOR.get(result)
                     if color:
                         cell.setForeground(QColor(color))

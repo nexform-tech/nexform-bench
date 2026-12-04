@@ -54,7 +54,7 @@ older versions with a non-UUID ID are migrated on startup.
 
 ## Item contract
 
-- Top-level `ITEM`: `id` / `title` / optional `domain` / `order` / `requires` / `timeout_s` / `test_item` / `criteria` / `description`.
+- Top-level `ITEM`: `id` / `title` / optional `domain` / `order` / `requires` / `timeout_s` / `criteria` / `description`.
 - `run(ctx)`: returns an `ItemResult` (`ctx.pass_` / `ctx.fail` / `ctx.skip`) or raises.
 - `ctx` provides logging, progress, operator questions, interruptible sleep, criteria, cross-item artifacts and safety callbacks.
 - **Forbidden**: touching hardware at import time, importing PyQt5, disabling the arm at item end.

@@ -56,7 +56,7 @@ class Config:
     server_base_url: str
     server_timeout_s: float
     server_lock_url: bool
-    server_default_test_item: str
+    server_test_item: str
     server_product_models: List[str]
     retry_base_s: float
     retry_max_s: float
@@ -105,7 +105,7 @@ def load_config(path: str | os.PathLike | None = None,
         fake=bool(app.get("fake", False)),
         host_id=str(app.get("host_id") or "bench-01"),
         product_model=str(app.get("product_model") or "LiteArm"),
-        device_serial=str(app.get("device_serial") or "unknown"),
+        device_serial=str(app.get("device_serial") or ""),
         default_item_timeout_s=float(app.get("default_item_timeout_s") or 600.0),
         items_dirs=[_abs(root, p) for p in (app.get("items_dirs") or ["items", "items_local"])],
         items_allow=[str(x) for x in (app.get("items_allow") or [])],
@@ -115,7 +115,7 @@ def load_config(path: str | os.PathLike | None = None,
         server_base_url=str(server.get("base_url") or "https://test.nexform.tech"),
         server_timeout_s=float(server.get("timeout_s") or 15.0),
         server_lock_url=bool(server.get("lock_url", True)),
-        server_default_test_item=str(server.get("default_test_item") or "bench.run"),
+        server_test_item=str(server.get("test_item") or "arm.full.bare"),
         server_product_models=[str(x) for x in (server.get("product_models") or [])],
         retry_base_s=float(server.get("retry_base_s") or 30.0),
         retry_max_s=float(server.get("retry_max_s") or 3600.0),

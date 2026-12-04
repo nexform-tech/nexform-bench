@@ -19,7 +19,6 @@ ITEM = {
     "requires": ["stm32"],
     "description": "装壳后复检通信：7 轴齐全、状态帧不停、刷新间隔达标。默认 300 s，可点停止中止。",
     "timeout_s": 420,
-    "test_item": "arm.full.shelled",
     "criteria": {
         "duration_s": 300.0,     # 生产档 300 s；验证可用 --set duration_s=30
         "sample_hz": 50.0,

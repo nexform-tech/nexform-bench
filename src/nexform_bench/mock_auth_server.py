@@ -426,6 +426,10 @@ class AuthHandler(BaseHTTPRequestHandler):
         if str(metadata.get("testSessionId")) != sess["testSessionId"]:
             return self._error(400, "TEST_SESSION_MISMATCH",
                                "metadata.testSessionId 与会话令牌不一致")
+        # 与真实服务端同一条判据：上传的 testItem 必须与会话逐字一致。
+        if (str(sess.get("testItem") or "")
+                and str(metadata.get("testItem") or "") != str(sess["testItem"])):
+            return self._error(400, "VALIDATION_ERROR", "测试项与测试会话不一致")
         if len(json.dumps(metadata, ensure_ascii=False).encode("utf-8")) > MAX_METADATA:
             return self._error(413, "METADATA_TOO_LARGE", "元数据超过 2 MiB")
         if len(gz) > MAX_RAW:

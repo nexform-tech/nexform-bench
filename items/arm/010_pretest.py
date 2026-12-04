@@ -9,7 +9,6 @@ ITEM = {
     "requires": ["stm32"],
     "description": "只读检查：固件版本、授权状态、7 组关节参数。",
     "timeout_s": 60,
-    "test_item": "arm.pre_test",
 }
 
 

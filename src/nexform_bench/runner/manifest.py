@@ -15,7 +15,7 @@ from typing import Any, Dict, List, Optional, Tuple
 _ID_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,63}$")
 _ALLOWED_KEYS = {
     "id", "title", "domain", "order", "requires", "description",
-    "timeout_s", "test_item", "manual_judgement", "criteria",
+    "timeout_s", "manual_judgement", "criteria",
 }
 
 
@@ -33,7 +33,6 @@ class ItemSpec:
     requires: Tuple[str, ...] = ()
     description: str = ""
     timeout_s: Optional[float] = None
-    test_item: str = ""
     manual_judgement: bool = False
     criteria: Dict[str, Any] = field(default_factory=dict)
     source: str = ""
@@ -48,7 +47,6 @@ class ItemSpec:
             "requires": list(self.requires),
             "description": self.description,
             "timeout_s": self.timeout_s,
-            "test_item": self.test_item,
             "manual_judgement": self.manual_judgement,
             "criteria": dict(self.criteria),
             "source": self.source,
@@ -131,7 +129,6 @@ def spec_from_module(module: ModuleType, path: Path, source: str = "") -> ItemSp
         requires=_str_list(manifest.get("requires"), "requires", path),
         description=str(manifest.get("description") or "").strip(),
         timeout_s=timeout_s,
-        test_item=str(manifest.get("test_item") or "").strip(),
         manual_judgement=bool(manifest.get("manual_judgement", False)),
         criteria=dict(criteria),
         source=source,

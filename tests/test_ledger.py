@@ -36,7 +36,8 @@ def test_record_and_index(tmp_path):
     record = store.build_record(
         run_id="20261128-100000-ab12", session=session, cfg=cfg,
         outcome=outcome, client_log_id="20261128-100000-ab12",
-        console_path="/tmp/console.log")
+        device_serial="SN-001", console_path="/tmp/console.log")
+    assert record["device_serial"] == "SN-001"
     assert record["result"] == "pass"
     assert record["date"] == "2026-11-28"
     assert record["scripts"] == ["/repo/items/demo/010_hello.py"]

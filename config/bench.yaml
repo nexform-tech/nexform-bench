@@ -10,7 +10,8 @@ app:
   # 稳定台架标识，会写进每条运行记录与上传 metadata。
   host_id: "bench-01"
   product_model: "LiteArm"
-  device_serial: "unknown"
+  # 机械臂编号的预填值；留空则每次运行前扫码/手输（编号本身必填）。
+  device_serial: ""
   # 单个测试项的默认超时（秒）；测试项自己声明 timeout_s 时以测试项为准。
   default_item_timeout_s: 600
   # 测试项目录，按顺序扫描；后扫描的优先（items_local 覆盖 items，升级不冲现场改动）。
@@ -33,9 +34,9 @@ server:
   timeout_s: 15
   # 生产环境锁定登录框里的服务器地址。
   lock_url: true
-  # 一次运行上传一条记录；服务端 testItem 字段取第一个显式声明该项的测试项，
-  # 都没有声明时用这里的值。
-  default_test_item: "bench.run"
+  # 每次运行上传一条记录；会话、记录、上传共用这一个 testItem。
+  # 本工位整臂不带壳用 arm.full.bare；带壳复测可改成 arm.full.shelled。
+  test_item: "arm.full.bare"
   # 产品型号预检（GET /api/v1/product-models）。空列表 = 跳过预检。
   product_models: []
   retry_base_s: 30

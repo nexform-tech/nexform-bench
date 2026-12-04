@@ -46,6 +46,7 @@ def _make_window(tmp_path, *, checked, retries=1, stop_server=False):
     window = MainWindow(cfg, session, client,
                         uploader=uploader, outbox=outbox, fake=True)
     window.ask_start_confirmation = False
+    window.serial_edit.setText("SN-LIFECYCLE")
     window.checked = set(checked)
     window._render_table()
     if checked:
