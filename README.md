@@ -139,7 +139,9 @@ logs/
 - **Standalone binary**: built and smoke-tested (`--check`, frozen listing/child) in CI, but not yet exercised against a real arm.
 - **Zeroing**: `arm.motor_zero` needs firmware ≥ 1.14.2 and writes motor flash (irreversible); it is disabled by default in `config/bench.yaml` so a normal run never includes it. Run it on its own with an operator holding the axis.
 - **Motor identity / parameter comparison**: `litegrip.can` `read_param` can cover it; `save_params` writes flash and is irreversible, so it is not automated.
-- **Criterion calibration**: `arm.repeat` `max_range_rad` and gripper `min_stroke_mm` are placeholders until measured on the real machine.
+- **Criterion calibration**: `arm.repeat` needs a dial gauge on the floor (zero-gravity
+  drag + 3 replays + 4 readings, 0.5 mm range); gripper `min_stroke_mm` is a placeholder
+  until measured on the real machine.
 - **Upload granularity**: one record per run; per-item records require registering a `testItem` on the server first.
 
 ## Documentation

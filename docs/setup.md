@@ -71,7 +71,9 @@ PYTHONPATH=src python -m nexform_bench --fake
 3. `arm.direction`, `arm.zero_g`: small moves and drift. For the IMU criterion,
    set `imu.enabled: true` and check `imu.cal_file` before starting.
 4. `arm.estop`: hand on the physical e-stop; start on J1.
-5. `arm.repeat`: fill `test_a` / `test_b` poses first.
+5. `arm.repeat`: install the dial gauge first. Enter zero gravity, drag the end
+   effector onto the gauge while the trajectory is recorded, then read the gauge
+   after the drag and after each of the three replays.
 6. `arm.finalizer`: home and keep enabled.
 
 Select one item at a time. `arm.motor_zero` is destructive (firmware ≥ 1.14.2,

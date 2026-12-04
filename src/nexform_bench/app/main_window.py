@@ -16,8 +16,8 @@ from typing import Dict, List, Optional
 from PyQt5.QtCore import QThread, Qt, QUrl, pyqtSignal
 from PyQt5.QtGui import QColor, QDesktopServices, QKeySequence, QTextCursor
 from PyQt5.QtWidgets import (
-    QAbstractItemView, QApplication, QHBoxLayout, QHeaderView, QLabel,
-    QLineEdit, QMainWindow, QMessageBox, QPlainTextEdit, QProgressBar,
+    QAbstractItemView, QApplication, QHBoxLayout, QHeaderView, QInputDialog,
+    QLabel, QLineEdit, QMainWindow, QMessageBox, QPlainTextEdit, QProgressBar,
     QPushButton, QShortcut, QSplitter, QTabWidget, QTableWidget,
     QTableWidgetItem, QVBoxLayout, QWidget,
 )
@@ -1023,6 +1023,22 @@ class MainWindow(QMainWindow):
         default = event.get("default")
         ask_id = str(event.get("ask_id") or "")
         item_id = str(event.get("item") or "")
+        if str(event.get("kind") or "") == "number":
+            number = event.get("number") or {}
+            unit = str(number.get("unit") or "")
+            minimum = number.get("minimum")
+            maximum = number.get("maximum")
+            value, ok = QInputDialog.getDouble(
+                self, f"{item_id}｜人工读数",
+                question + (f"（{unit}）" if unit else ""),
+                float(default or 0.0),
+                float(minimum) if minimum is not None else -1e9,
+                float(maximum) if maximum is not None else 1e9,
+                int(number.get("decimals") or 3))
+            if self.run_client is not None:
+                self.run_client.send({"t": "answer", "ask_id": ask_id,
+                                      "value": float(value) if ok else None})
+            return
         box = QMessageBox(self)
         box.setWindowTitle(f"{item_id}｜人工确认")
         box.setText(question)

@@ -14,7 +14,7 @@
 | `04_方向检查.py` | `items/arm/040_direction.py` | ✅ 已升级 | 逐轴点动 + 串扰；可选末端 IMU 轴判定与安装标定 |
 | `05_零重力拖拽漂移.py` | `items/arm/050_zero_g.py` | ✅ | 逐点 movej → 进零重力 → 保持 3 s → 测各轴变化；点位在 `hardware.yaml` 的 `zero_g_poses` |
 | `06_关节满行程.py` | `items/arm/065_joint_range.py` | ✅ | 回放 `assets/trajectories/joint_range/` 教学轨迹；跟随/过冲/持位抖动 |
-| `07_重复定位精度.py` | `items/arm/060_repeat.py` | ⚠ 口径不同 | 本项用 **TCP 散布**自动判；源脚本是零重力录制 + 千分表人工读数 |
+| `07_重复定位精度.py` | `items/arm/060_repeat.py` | ✅ 口径一致 | 零重力拖动录制 → 复现 3 次 → 千分表 4 次人工读数，极差 ≤ 0.5 mm |
 | `08_空载老化.py` | `items/arm/070_aging.py` | ✅ | 回放 `traj_aging_all.csv`，监温度/故障，结束回零 |
 | `09_软限位截断.py` | `items/arm/080_soft_limit.py` | ✅ | 从固件读 J1/J4 软限位，推向限位外验证截断；默认需人工确认 |
 
@@ -46,8 +46,9 @@
 
 ## 与源脚本的刻意差异
 
-- **重复定位**：源脚本靠千分表人工读数；本项用 TCP 位置散布自动判，阈值 0.5 mm。
-  若必须沿用千分表口径，可另建一个带人工读数的项。
+- **重复定位**：与源脚本口径一致。进零重力，人手把末端拖到顶住千分表并录制
+  `record_s` 秒轨迹 → 读基准值 → 复现 `cycles` 次（默认 3 次），每次复现后再读
+  千分表 → 4 个读数极差 ≤ `max_range_mm`（0.5 mm）判 PASS。
 - **零重力**：本项按产线要求改为**固定点位**（`zero_g_poses`）：逐点 movej → 进零重力 → 保持 3 s → 测各轴变化；不再由人拖拽。
 - **方向检查**：源脚本默认 30° 点动；本项默认 17.2°（`hardware.yaml` 的
   `arm.step_rad: 0.30`），想接近源脚本可设 0.5。`imu.enabled` 为 true 时，

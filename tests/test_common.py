@@ -32,7 +32,7 @@ def test_hardware_config_loads():
 
 
 def test_missing_pose_skips_instead_of_guessing(monkeypatch):
-    # 不依赖本机 hardware.yaml 的当前内容（真机上 test_a 已填）
+    # 不依赖本机 hardware.yaml 的当前内容
     monkeypatch.setitem(hw._cache, "config", {"arm": {}})
     with pytest.raises(ItemSkipped, match="test_a"):
         hw.pose("test_a", _Ctx())

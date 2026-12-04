@@ -69,7 +69,8 @@ PYTHONPATH=src python -m nexform_bench --fake
 3. `arm.direction`、`arm.zero_g`：小幅动作与漂移。要用 IMU 判据时先设
    `imu.enabled: true` 并确认 `imu.cal_file`。
 4. `arm.estop`：手放物理急停，先在 J1 上做。
-5. `arm.repeat`：先填 `test_a` / `test_b` 位姿。
+5. `arm.repeat`：先装好千分表；进零重力把末端拖到顶住千分表（同时录制轨迹），
+   拖动结束读一次读数，之后每次复现结束再读一次（共 4 次）。
 6. `arm.finalizer`：回零并保持使能。
 
 每次只勾一个测试项。`arm.motor_zero` 是破坏性步骤（固件 ≥ 1.14.2、写电机

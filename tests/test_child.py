@@ -149,6 +149,36 @@ def run(ctx):
     assert proc.returncode == 0
 
 
+def test_ask_number_roundtrip(tmp_path, env):
+    items = tmp_path / "items"
+    write_item(items, "number.py", """
+ITEM = {"id": "t.number", "title": "读数", "order": 1}
+def run(ctx):
+    value = ctx.ask_number("千分表读数", default=0.0, minimum=-10.0,
+                           maximum=10.0, decimals=3, unit="mm")
+    if value is None:
+        return ctx.fail("操作员取消")
+    return ctx.pass_(f"读数 {value:.3f} mm", data={"value": value})
+""")
+    log_dir = tmp_path / "run"
+    proc = subprocess.Popen(
+        child_cmd(log_dir, [items], ["t.number"]),
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL, text=True, env=env, cwd=str(REPO))
+    stream = EventStream(proc)
+    try:
+        ask = stream.wait_for(lambda e: e.get("t") == "ask", timeout=20)
+        assert ask.get("kind") == "number"
+        assert ask.get("number", {}).get("unit") == "mm"
+        send(proc, {"t": "answer", "ask_id": ask["ask_id"], "value": 1.25})
+        end = stream.wait_for(lambda e: e.get("t") == "item_end", timeout=20)
+        assert end["status"] == "pass"
+        assert end["data"]["value"] == 1.25
+    finally:
+        proc.wait(timeout=20)
+    assert proc.returncode == 0
+
+
 def test_manifest_error_is_reported_but_run_continues(tmp_path, env):
     items = tmp_path / "items"
     write_item(items, "good.py", """

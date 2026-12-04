@@ -14,7 +14,7 @@ This document maps the production-host scripts (`上位机测试项脚本/产线
 | `04_方向检查.py` | `items/arm/040_direction.py` | ✅ upgraded | Per-joint jog + crosstalk; optional end-effector IMU axis check and install calibration |
 | `05_零重力拖拽漂移.py` | `items/arm/050_zero_g.py` | ✅ | Per pose: movej → zero gravity → hold 3 s → measure each joint change; poses in `zero_g_poses` |
 | `06_关节满行程.py` | `items/arm/065_joint_range.py` | ✅ | Replays `assets/trajectories/joint_range/`; follow/overshoot/hold jitter |
-| `07_重复定位精度.py` | `items/arm/060_repeat.py` | ⚠ different metric | TCP spread instead of the dial-gauge readings |
+| `07_重复定位精度.py` | `items/arm/060_repeat.py` | ✅ same metric | Zero-gravity drag recording, 3 replays, 4 dial-gauge readings; range ≤ 0.5 mm |
 | `08_空载老化.py` | `items/arm/070_aging.py` | ✅ | Replays `traj_aging_all.csv`; temperature/faults; homes at the end |
 | `09_软限位截断.py` | `items/arm/080_soft_limit.py` | ✅ | Reads J1/J4 limits from firmware, drives past them, verifies clamping |
 
@@ -48,8 +48,10 @@ full arm only, so the full-arm nine are delivered first.
 
 ## Deliberate differences
 
-- **Repeatability**: the source uses dial-gauge readings; here it is the TCP spread
-  with a 0.5 mm limit. A dial-gauge item can be added if that exact method is required.
+- **Repeatability**: matches the source. Enter zero gravity, drag the end effector
+  onto the dial gauge while a `record_s` trajectory is recorded, read the gauge
+  (baseline), replay the trajectory `cycles` times (default 3), and read the gauge
+  after each replay. The four readings' range must be ≤ `max_range_mm` (0.5 mm).
 - **Zero gravity**: fixed poses (`zero_g_poses`): movej to each pose, enter zero gravity, hold 3 s, measure each joint change; no operator dragging.
 - **Direction**: the source jogs 30° by default; here 17.2° (`arm.step_rad:
   0.30` in `hardware.yaml`). Raise it to 0.5 for a 30° stroke. When

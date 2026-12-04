@@ -117,6 +117,23 @@ class ItemContext:
                default: Optional[str] = None) -> str:
         return str(self.ask(question, choices=choices, default=default))
 
+    def ask_number(self, question: str, *, default: float = 0.0,
+                   minimum: Optional[float] = None,
+                   maximum: Optional[float] = None,
+                   decimals: int = 3, unit: str = "",
+                   timeout_s: float = 0.0) -> Optional[float]:
+        """向操作员要一个人工读数（如千分表 mm）。
+
+        上位机弹数字输入框；取消时返回 ``None``（调用方应判失败/中止）。
+        自动确认/无交互终端时返回 ``default``。
+        """
+        value = self._ex.ask(
+            self._spec, str(question), default=float(default),
+            timeout_s=float(timeout_s),
+            number={"minimum": minimum, "maximum": maximum,
+                    "decimals": int(decimals), "unit": str(unit)})
+        return None if value is None else float(value)
+
     def verdict(self, question: str = "本项是否通过？") -> str:
         return self.choose(question, ["通过", "不通过"], default="通过")
 
