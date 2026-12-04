@@ -53,8 +53,10 @@ full arm only, so the full-arm nine are delivered first.
 - **Zero gravity**: fixed poses (`zero_g_poses`): movej to each pose, enter zero gravity, hold 3 s, measure each joint change; no operator dragging.
 - **Direction**: the source jogs 30° by default; here 17.2° (`arm.step_rad:
   0.30` in `hardware.yaml`). Raise it to 0.5 for a 30° stroke. When
-  `imu.enabled` is true, both the encoder and IMU criteria must pass. IMU is
-  off by default (source enables it by default); calibration returns to the
-  pre-calibration pose instead of leaving the arm at the calibration pose.
+  `imu.enabled` is true (the repo default, matching the source), both the encoder
+  and IMU criteria must pass. Set `imu.enabled: false` to run encoder-only; the
+  result detail and logs then mark it explicitly, so a pass can never be mistaken
+  for an IMU-verified pass. Calibration samples at the bent calibration pose and
+  returns to the pre-calibration pose afterwards.
 - **E-stop**: the motor-feedback criteria are ported; the manual "no coasting" check
   is still recommended on the floor.

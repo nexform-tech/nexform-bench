@@ -39,7 +39,8 @@ arm:
 imu:
   # true = 方向检查叠加末端 IMU 判据（需要 numpy 与维特 USB 接收器）。
   # IMU 打不开时方向检查直接失败，不会静默退化成只看编码器。
-  enabled: false
+  # false = 只做编码器判据，结果与日志会明确标注「仅编码器判据」。
+  enabled: true
   # 空 = 按 VID:PID 1915:521A 自动找；多个接收器时显式指定。
   port: ""
   # 安装标定；文件不存在时使用 items/_common/imu.py 里的内置标定。

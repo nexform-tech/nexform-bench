@@ -68,8 +68,9 @@ PYTHONPATH=src python -m nexform_bench --fake
 
 1. `arm.pretest`: read-only; firmware, license, joint parameters.
 2. `arm.home`: homing.
-3. `arm.direction`, `arm.zero_g`: small moves and drift. For the IMU criterion,
-   set `imu.enabled: true` and check `imu.cal_file` before starting.
+3. `arm.direction`, `arm.zero_g`: small moves and drift. The IMU criterion is
+   on by default (`imu.enabled: true`); confirm `imu.port` / `imu.cal_file` before
+   starting, or set `imu.enabled: false` for encoder-only.
 4. `arm.estop`: hand on the physical e-stop; start on J1.
 5. `arm.repeat`: fill `test_a` / `test_b` poses first.
 6. `arm.finalizer`: home and keep enabled.

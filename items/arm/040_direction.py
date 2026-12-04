@@ -11,10 +11,12 @@
 - **末端 IMU**（``config/hardware.yaml`` 的 ``imu.enabled`` 为 true 时启用）：
   用维特 WT9011DCL 测末端真实旋转矢量，与正运动学算出的关节轴同向。
   编码器只能证明「电机照指令动了」，IMU 才能证明「连杆绕对的轴转」。
-  IMU 不可用时按配置失败，不会静默退化成编码器判据。
+  ``imu.enabled`` 为 true 而 IMU 打不开时按配置失败，不会静默退化成编码器判据；
+  ``imu.enabled`` 为 false 时结果与日志明确标注「仅编码器判据」。
 
 IMU 安装标定：``imu.cal_file``（默认 ``var/imu_mount.json``）优先，否则用内置
-标定。换夹爪/支架/传感器后，用 ``--set imu_calibrate=true`` 单独跑一次标定：
+标定。标定必须在弯好的标定姿态上逐轴采样（零位各轴共线，符号解不唯一）。
+换夹爪/支架/传感器后，用 ``--set imu_calibrate=true`` 单独跑一次标定：
 
     python items/arm/040_direction.py --yes --set imu_calibrate=true
 
@@ -144,24 +146,24 @@ def run(ctx):
     axis_tol = float(ctx.criteria("imu_axis_tol_deg", 60.0))
     ratio_min = float(ctx.criteria("imu_travel_ratio_min", 0.5))
     ratio_max = float(ctx.criteria("imu_travel_ratio_max", 1.6))
-    calibrate = bool(ctx.criteria("imu_calibrate", False))
+    do_calibrate = bool(ctx.criteria("imu_calibrate", False))
     human = bool(ctx.criteria("human_verdict", False))
     max_retries = int(ctx.criteria("max_retries", 2))
     cal_speed = float(ctx.criteria("cal_speed", 0.0)) or speed
     imu_cfg = hw.section("imu")
-    use_imu = bool(imu_cfg.get("enabled")) or calibrate
+    imu_enabled = bool(imu_cfg.get("enabled")) or do_calibrate
     cal_file = str(imu_cfg.get("cal_file") or "var/imu_mount.json")
 
     reader = None
     mount = None
-    if use_imu:
+    if imu_enabled:
         try:
             reader = WitMotionUSB(
                 str(imu_cfg.get("port") or ""),
                 log=lambda text, level="info": ctx.log(str(text), level),
             ).open()
             reader.read_mode(attempts=2)
-            if not calibrate:
+            if not do_calibrate:
                 mount = load_mount(cal_file, log=ctx.log)
                 ctx.info(f"IMU 标定来源：{mount['source']}（gap={mount['gap']:.1f}）")
         except Exception as exc:                 # noqa: BLE001
@@ -169,6 +171,10 @@ def run(ctx):
                 reader.close()
             return ctx.fail(f"IMU 不可用：{exc.__class__.__name__}: {exc}；"
                             "如不使用 IMU 请把 imu.enabled 设为 false")
+    else:
+        ctx.warn("IMU 未启用（config/hardware.yaml 的 imu.enabled=false）："
+                 "本项只做编码器判据，传感器朝向不参与判定。")
+    imu_used = reader is not None and mount is not None
 
     try:
         with hw.arm_session(ctx, enable=True) as arm:
@@ -179,6 +185,8 @@ def run(ctx):
                 return ctx.fail(f"本项只支持 7 轴整臂（读到 n={n}，"
                                 f"q={len(q_now)}）")
             q0 = [float(v) for v in q_now[:n]]
+            q_start = list(q0)       # 进入本项时的原始位形，收尾回到这里
+            q_base = list(q0)        # 逐轴采样的基准位形；标定时换成标定位姿
             q_min, q_max = _limits(arm, n)
 
             uid_info = {}
@@ -193,7 +201,7 @@ def run(ctx):
                 ctx.warn(f"读取板子 UID 失败：{exc.__class__.__name__}: {exc}")
 
             cal_target = None
-            if calibrate:
+            if do_calibrate:
                 raw_cal = imu_cfg.get("cal_q_deg") or DEFAULT_CAL_Q_DEG
                 try:
                     if isinstance(raw_cal, (list, tuple)):
@@ -206,12 +214,18 @@ def run(ctx):
                 except (TypeError, ValueError) as exc:
                     return ctx.fail(str(exc))
                 _cal_pose(ctx, arm, cal_target, cal_speed, (q_min, q_max))
-                ctx.info("标定姿态到位，开始逐轴采样")
+                # 标定必须在弯好的标定位姿上逐轴采样。若仍以启动位形（通常
+                # 接近零位）为基准，J1/J3/J5 轴接近 Z、J2/J4/J6 轴接近 X，
+                # 符号搜索退化，次优/最优残差几乎相同（gap≈1，解不唯一）。
+                q_base = [float(v) for v in _q(arm)[:n]]
+                ctx.info("标定姿态到位，开始逐轴采样：" + " ".join(
+                    f"J{i + 1}={math.degrees(v):+.1f}°"
+                    for i, v in enumerate(q_base)))
 
             rows = []
             imu_recs = {}
             for index in range(n):
-                target, delta = plan_step(index, q0, step, q_min, q_max)
+                target, delta = plan_step(index, q_base, step, q_min, q_max)
                 if abs(float(delta)) < 1e-9:
                     ctx.error(f"J{index + 1} 两边余地都不足 {MIN_STEP_DEG:g}°，"
                               "无法判定")
@@ -226,8 +240,8 @@ def run(ctx):
                 while True:
                     cur = _q(arm)
                     if (len(cur) != n
-                            or max(abs(a - b) for a, b in zip(cur, q0)) > 0.02):
-                        arm.movej(q0, speed=speed)
+                            or max(abs(a - b) for a, b in zip(cur, q_base)) > 0.02):
+                        arm.movej(q_base, speed=speed)
                     before = _wait_settled(ctx, arm, n)
                     snap_b = reader.snapshot() if reader is not None else None
                     ctx.info(f"J{index + 1}：推 {math.degrees(delta):+.1f}°")
@@ -253,7 +267,7 @@ def run(ctx):
                             and float(imu_v.get("ratio", 0.0)) >= ratio_min
                             and float(imu_v.get("ratio", 0.0)) <= ratio_max
                             and float(imu_v.get("axis_err_deg", 180.0)) <= axis_tol)
-                    elif reader is not None and calibrate:
+                    elif reader is not None and do_calibrate:
                         rec = imu_recs.setdefault(index, {})
                         rec.update(step_rad=float(delta), q_before=list(before),
                                    snap_before=snap_b, snap_after=snap_a,
@@ -303,7 +317,7 @@ def run(ctx):
                     break
 
             cal = None
-            if calibrate:
+            if do_calibrate:
                 cal = calibrate(imu_recs, log=ctx.log)
                 if cal.get("ok"):
                     saved = save_mount(
@@ -336,18 +350,32 @@ def run(ctx):
                               f"（gap={cal.get('gap', 0):.2f}）")
             # 回到起始位形，便于后续项从已知位形开始
             try:
-                arm.movej(q0, speed=speed)
+                arm.movej(q_start, speed=speed)
                 _wait_settled(ctx, arm, n)
             except Exception as exc:             # noqa: BLE001
-                ctx.warn(f"收尾回 q0 失败：{exc.__class__.__name__}: {exc}")
+                ctx.warn(f"收尾回起始位形失败：{exc.__class__.__name__}: {exc}")
 
         failures = [f"J{r['joint']}" for r in rows if not r["ok"]]
-        if calibrate and not (cal and cal.get("ok")):
+        if do_calibrate and not (cal and cal.get("ok")):
             failures.append("IMU 标定")
-        data = {"rows": rows, "calibration": cal, "uid": uid_info.get("uid", "")}
+        data = {"rows": rows, "calibration": cal,
+                "uid": uid_info.get("uid", ""),
+                "imu_enabled": bool(imu_enabled), "imu_used": bool(imu_used)}
+        if imu_used:
+            imu_mode = "verdict"
+        elif do_calibrate:
+            imu_mode = "calibrate"
+        else:
+            imu_mode = "encoder_only"
+        data["imu_mode"] = imu_mode
         if failures:
             return ctx.fail("未通过：" + "、".join(failures), data=data)
-        detail = "全部方向正确" + ("（含 IMU）" if use_imu else "（编码器）")
+        if do_calibrate:
+            detail = "全部方向正确（编码器 + IMU 安装标定）"
+        elif imu_used:
+            detail = "全部方向正确（含 IMU）"
+        else:
+            detail = "全部方向正确（仅编码器判据，IMU 未启用）"
         return ctx.pass_(detail, data=data)
     finally:
         if reader is not None:
@@ -490,7 +518,7 @@ def classify(joint: int, cmd_delta: float, dq: Sequence[float], *,
 - 传感器：维特 WT9011DCL，USB 接收器 VID:PID ``1915:521A``，115200 8N1。
 - 安装旋转 ``R_flange_sensor`` 只随**支架/装法**变化；换夹爪、换支架或换
   传感器时必须重新标定（见 :func:`calibrate` / :func:`save_mount`）。
-- 本机内置 2026-12-02 在 ``Litearm1.14.2-7J`` 上标定的值；外部
+- 本机内置 2026-12-03 在台架臂上标定的值；外部
   ``var/imu_mount.json`` 优先。标定不可靠时测试项必须判失败，不能把
   「解不唯一」当成方向正确。
 
@@ -526,21 +554,21 @@ _QUAT_SCALE = 1.0 / 32768.0
 
 DEFAULT_CAL_Q_DEG = "0,15,15,-15,15,10,15"
 
-#: 内置标定：2026-12-02 19:49 在 Litearm1.14.2-7J 上完成（gap=6.8）。
+#: 内置标定：2026-12-03 14:02 在台架臂上完成（step 0.30 rad，gap=6.45）。
 #: 这是「传感器→法兰」的安装旋转，只随支架/装法变化。
 BUILTIN_MOUNT = {
     "source": "builtin",
-    "created": "2026-12-02T19:49:51+0800",
+    "created": "2026-12-03T14:02:14+0800",
     "R_flange_sensor": (
-        (0.9894399907723599, -0.13703662998131735, -0.04721722888685426),
-        (0.13786469895626507, 0.9903414438839847, 0.014735986817335131),
-        (0.04474180865911112, -0.02108996370660084, 0.998775942836412),
+        (0.7325503491473069, 0.6791208577891669, 0.04652791076187121),
+        (-0.6748051192887241, 0.7334800079399674, -0.08151766025908078),
+        (-0.0894876357151602, 0.028318518112541404, 0.9955852673608725),
     ),
     "convention": 1,
-    "cal_q_deg": [-0.121, 14.908, 14.983, -15.027, 14.764, 10.043, 14.808],
-    "gap": 6.815546986865244,
-    "residual_rad": 0.020033091513942947,
-    "second_best_rad": 0.13653647650544953,
+    "cal_q_deg": [-0.011, 15.128, 15.005, -15.048, 15.005, 9.934, 15.005],
+    "gap": 6.453035701353616,
+    "residual_rad": 0.013101401016905025,
+    "second_best_rad": 0.0845438084998387,
     "signs": [1, 1, 1, 1, 1, 1, 1],
 }
 
