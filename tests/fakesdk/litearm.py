@@ -105,6 +105,53 @@ class Msg:
         self.timestamp = time.time()
 
 
+class _ModelStatus:
+    def __init__(self, dirty: bool, staged_mask: int = 0):
+        self.override = 1
+        self.staged_mask = int(staged_mask)
+        self.dirty = int(bool(dirty))
+
+
+class _Model:
+    def __init__(self, arm):
+        self._arm = arm
+
+    def probe(self):
+        return True
+
+    def status(self, timeout=1.0):
+        return Msg(_ModelStatus(self._arm._dirty, self._arm._staged_mask))
+
+    def set_body(self, idx, vals):
+        idx = int(idx)
+        if len(vals) != 10:
+            raise ValueError("body 需 10 值")
+        self._arm._staging_body[idx] = [float(v) for v in vals]
+        self._arm._staged_mask |= 1 << idx
+
+    def get_body(self, idx, timeout=1.0):
+        return Msg(list(self._arm._model_body[int(idx)]))
+
+    def set_jm(self, vals):
+        if len(vals) != 7:
+            raise ValueError("jm 需 7 值")
+        self._arm._staging_jm = [float(v) for v in vals]
+        self._arm._staged_mask |= 1 << 9
+
+    def get_jm(self, timeout=1.0):
+        return Msg(list(self._arm._model_jm))
+
+    def commit(self, mask):
+        for idx, vals in self._arm._staging_body.items():
+            self._arm._model_body[idx] = list(vals)
+        if self._arm._staging_jm is not None:
+            self._arm._model_jm = list(self._arm._staging_jm)
+        self._arm._staging_body.clear()
+        self._arm._staging_jm = None
+        self._arm._staged_mask = 0
+        self._arm._dirty = True
+
+
 _QMIN = [-2.809547, -1.727547, -2.809547, -3.071547,
          -2.809547, -1.553547, -1.553547]
 _QMAX = [2.809547, 1.727547, 2.809547, 0.017547,
@@ -194,7 +241,31 @@ class Arm:
         self._enabled = False
         self._mode = 0
         self._limits = (list(_QMIN), list(_QMAX))
+        self._dirty = False
+        self._model_body = [[0.0] * 10 for _ in range(9)]
+        self._model_jm = [0.0] * 7
+        self._staging_body = {}
+        self._staging_jm = None
+        self._staged_mask = 0
+        self._ff_vec = {}
         self.zero_g_active_flag = False
+
+    @property
+    def model(self):
+        return _Model(self)
+
+    def set_ff_vec(self, item, values):
+        if len(values) != 7:
+            raise ValueError("需 7 值")
+        self._ff_vec[int(item)] = [float(v) for v in values]
+
+    def get_ff_vec(self, item, timeout=1.0):
+        return Msg(list(self._ff_vec.get(int(item), [0.0] * 7)))
+
+    def save_params(self):
+        if self._enabled:
+            raise RuntimeError("ERR{0x25,0x04}: 固化需先失能")
+        self._dirty = False
 
     # ── 生命周期 ────────────────────────────────────────────────────────────
     def connect(self, port=None):

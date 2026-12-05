@@ -16,6 +16,7 @@ NexForm Bench 是 NexForm 产品体系的出厂测试台。操作员登录后勾
 - **日志**：按 `日期 / 运行 id` 归档，含 `run.json`、`events.jsonl`、`console.log`、`items/NN_<测试项>.log`。
 - **故障监控**：压力测试运行中由测试项一侧采样机械臂状态，底部「故障」页实时显示哪根轴、原因与处置；故障出现时自动翻页，运行结束后保留最后一次快照。
 - **带 IMU 的方向检查**：`arm.direction` 保留编码器判据，并可接维特 WT9011DCL 末端 IMU 验证真实旋转轴；内置一套安装标定，换夹具后可重新标定。
+- **动力学辨识**：`arm.identify` 调用外部 `10_identify`（路径在 `config/hardware.yaml` 的 `identify.tool`），在零重力项之前跑 96 参数辨识；结果存本次运行目录的 `identify/`，写回固件 RAM，再用 `save_params()`（0x25）固化到 Flash；`identify/SN_*.yaml` 还会作为**独立上传记录**（`schema=nexform.bench.identify.v1`，原始载荷为 YAML 的 gzip）入队；辨识参数同时作为 `identify_params` 事件写入 `events.jsonl`，随运行日志一起上传。
 - **运行历史**：按日期、测试项、脚本片段、结果过滤本地台账，直接跳到运行目录。
 - **上传**：跑完先落盘；`var/outbox/pending/` 每 30 秒重传一次，成功删除，4xx 移到 `failed/`，断网下次再传。
 - **部署自检**：`--check` 检查测试项清单、SDK 来源、日志/队列目录可写性。
