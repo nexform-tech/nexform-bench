@@ -74,8 +74,7 @@ PYTHONPATH=src python -m nexform_bench --fake
 5. `arm.repeat`: fill `test_a` / `test_b` poses first.
 6. `arm.finalizer`: home and keep enabled.
 
-Select one item at a time. `arm.motor_zero` is destructive (firmware ≥ 1.14.2,
-motor flash write); run it on its own with an operator holding the axis.
+Select one item at a time and confirm the area before starting.
 
 ## Troubleshooting
 

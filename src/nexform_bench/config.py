@@ -58,10 +58,7 @@ class Config:
     server_lock_url: bool
     server_test_item: str
     server_product_models: List[str]
-    retry_base_s: float
-    retry_max_s: float
-    retry_jitter: float
-    session_retry_attempts: int
+    retry_s: float
 
     mock_autostart: bool
     mock_host: str
@@ -117,10 +114,7 @@ def load_config(path: str | os.PathLike | None = None,
         server_lock_url=bool(server.get("lock_url", True)),
         server_test_item=str(server.get("test_item") or "arm.full.bare"),
         server_product_models=[str(x) for x in (server.get("product_models") or [])],
-        retry_base_s=float(server.get("retry_base_s") or 30.0),
-        retry_max_s=float(server.get("retry_max_s") or 3600.0),
-        retry_jitter=float(server.get("retry_jitter") or 0.2),
-        session_retry_attempts=int(server.get("session_retry_attempts") or 3),
+        retry_s=float(server.get("retry_s") or 30.0),
         mock_autostart=bool(mock.get("autostart", False)),
         mock_host=str(mock.get("host") or "127.0.0.1"),
         mock_port=int(mock.get("port") or 8765),

@@ -106,8 +106,7 @@ def gzip_file(path) -> tuple[bytes, str, int, int]:
 
 
 def build_record(*, run_id: str, session, cfg, outcome: dict,
-                 client_log_id: str = "", client_session_id: str = "",
-                 test_session_id: str = "", started_at: str = "",
+                 client_log_id: str = "", started_at: str = "",
                  ended_at: str = "", device_serial: str = "",
                  console_path: str = "") -> dict:
     items = list(outcome.get("items") or [])
@@ -119,8 +118,6 @@ def build_record(*, run_id: str, session, cfg, outcome: dict,
         "schema": SCHEMA,
         "run_id": str(run_id),
         "client_log_id": str(client_log_id),
-        "client_session_id": str(client_session_id),
-        "test_session_id": str(test_session_id),
         "tester": str(getattr(session, "username", "") or ""),
         "tester_name": str(getattr(session, "display_name", "") or ""),
         "host_id": str(getattr(cfg, "host_id", "") or ""),

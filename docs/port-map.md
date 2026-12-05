@@ -23,15 +23,14 @@ Criteria come from the old `criteria.py` and the parameter names in each script'
 
 ## Additional scripts (2026-12-02)
 
-Two standalone test scripts were ported as arm items:
+The direction-check script was ported as an arm item:
 
 | Source script | Here | Status | Notes |
 | --- | --- | --- | --- |
-| `04_方向检查.py` | `items/arm/040_direction.py` + `items/arm/040_direction.py`（自包含） | ✅ | Encoder criteria plus optional WT9011DCL IMU axis check; built-in mount, `imu_calibrate` re-runs calibration |
-| `06_SDK自动标零.py` | `items/arm/090_motor_zero.py` | ✅ | 0x23 widen, 100 Hz MIT seek, q_zero, 0x0C write, limit restore, re-enable |
+| `04_方向检查.py` | `items/arm/040_direction.py`（自包含） | ✅ | Encoder criteria plus optional WT9011DCL IMU axis check; built-in mount, `imu_calibrate` re-runs calibration |
 
-The activation, erase, flash and identification scripts are **not** part of this
-bench; it is a test host only.
+The activation, erase, flash, automatic zeroing and identification scripts are
+**not** part of this bench; it is a test host only.
 
 ## Pretest / motor / end effector (not ported yet)
 

@@ -21,23 +21,26 @@ The bench must keep working when the server is offline, and the team must be abl
 | Hardware sessions `items/_common/bench_hw.py` | Pin SDKs, open/close sessions, register safety callbacks, sample `arm_state` during runs | The three SDKs |
 | Fault page `app/fault_page.py` | Per-axis fault reason/action, event history, clear/reset/read snapshot | PyQt5, `maintenance.py` |
 | Ledger and logs `ledger/store.py` | `run.json` / `events.jsonl` / per-item logs / `index.jsonl` | Local disk |
-| Server client `server/` | Login, test sessions, multipart upload, outbox retry, GET reconciliation | `litearm-production-server` API |
+| Server client `server/` | Login, test sessions, multipart upload, pending/failed queue | `litearm-production-server` API |
 | Local mock server `mock_auth_server.py` | Offline `/api/v1` for development | Standard library |
 
 ## Data flow
 
 1. The operator signs in; the host discovers items in a **separate subprocess** (the host never imports item code).
 2. The operator selects and orders items inside the current directory tab (one tab per script directory), then starts the run; only that tab's checked items run.
-3. The host creates a test session and starts one runner subprocess.
+3. The host starts one runner subprocess (no network during the run).
 4. The subprocess executes items in order; each event goes to `events.jsonl`, the per-item log, and the stdout protocol stream.
    An arm session also emits periodic `arm_state` events (mode / enabled / fault bitmap / reasons) that drive the **Fault** tab; the host never touches the CDC during a run, only via an idle read snapshot.
 5. Operator questions arrive as `ask` events; the host answers with `answer` messages.
 6. When the run ends, the host writes `run.json`, appends `index.jsonl`, and enqueues the gzipped `events.jsonl`.
-7. The upload thread sends asynchronously; failures stay in the outbox and retry with backoff.
+7. The upload thread walks `var/outbox/pending/` every `retry_s` seconds: it creates
+   a test session on the spot, deletes on success, moves 4xx to `failed/`, and
+   leaves network/5xx failures in `pending/` for the next pass.
 
 Two IDs are deliberately separate: `run_id` (timestamp + hex) names the local
 log directory, while `client_log_id` is a UUID used as the server
-`clientLogId`, the outbox file name and the `Idempotency-Key`. The server
+`clientLogId`, the queue file name and the `Idempotency-Key`. Legacy entries in
+the outbox root are moved into `pending/` or `failed/` on startup. The server
 requires a UUID, so they must never be conflated. Outbox entries written by
 older versions with a non-UUID ID are migrated on startup.
 

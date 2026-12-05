@@ -10,7 +10,6 @@ import json
 import secrets
 import time
 import urllib.error
-import urllib.parse
 import urllib.request
 from typing import Optional
 
@@ -200,9 +199,3 @@ class ServerClient:
             token=test_session_token,
             headers={"Idempotency-Key": str(client_log_id)})
         return UploadReceipt.from_response(data)
-
-    def get_test_run(self, test_session_token: str, client_log_id: str) -> dict:
-        """200 返回记录；404 抛 ApiError(code=404, kind=permanent)。"""
-        return self._request(
-            "GET", f"/api/v1/test-runs/{urllib.parse.quote(str(client_log_id))}",
-            token=test_session_token)

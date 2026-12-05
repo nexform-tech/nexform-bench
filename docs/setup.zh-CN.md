@@ -72,8 +72,7 @@ PYTHONPATH=src python -m nexform_bench --fake
 5. `arm.repeat`：先填 `test_a` / `test_b` 位姿。
 6. `arm.finalizer`：回零并保持使能。
 
-每次只勾一个测试项。`arm.motor_zero` 是破坏性步骤（固件 ≥ 1.14.2、写电机
-Flash），必须单独跑并有人托住轴。
+每次只勾一个测试项，确认现场后再开始。
 
 ## 排障
 

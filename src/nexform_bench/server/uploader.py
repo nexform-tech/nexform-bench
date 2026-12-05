@@ -1,26 +1,31 @@
 # -*- coding: utf-8 -*-
-"""后台上传线程：按退避节奏发送 outbox，启动时续传。"""
+"""后台上传线程：每 ``retry_s`` 秒把 pending/ 里的条目传一遍。
+
+上传前现建测试会话（服务端要求上传带会话令牌）。会话不落盘、不复用；
+``clientLogId`` 本身就是幂等键，重复上传由服务端返回已有记录。
+"""
 from __future__ import annotations
 
-import random
 import threading
-import time
+import uuid
 
 from PyQt5.QtCore import QThread, pyqtSignal
 
 from .client import ApiError
-from .outbox import STATUS_PENDING, STATUS_PERMANENT, Outbox
+from .outbox import Outbox
 
 
 class OutboxUploader(QThread):
     sig_changed = pyqtSignal()
     sig_report = pyqtSignal(str, str)          # (client_log_id, 人话)
 
-    def __init__(self, client, outbox: Outbox, cfg, parent=None):
+    def __init__(self, client, outbox: Outbox, cfg, login_token: str,
+                 parent=None):
         super().__init__(parent)
         self.client = client
         self.outbox = outbox
         self.cfg = cfg
+        self.login_token = str(login_token or "")
         self._stop = threading.Event()
         self._wake = threading.Event()
 
@@ -32,13 +37,13 @@ class OutboxUploader(QThread):
     def wake(self) -> None:
         self._wake.set()
 
-    def counts(self, tester: str = "") -> tuple[int, int]:
-        return self.outbox.counts(tester)
+    def counts(self) -> tuple[int, int]:
+        return self.outbox.counts()
 
-    def requeue_permanent(self, tester: str = "") -> int:
-        count = self.outbox.requeue_permanent(tester)
+    def requeue_failed(self) -> int:
+        count = self.outbox.requeue_failed()
         if count:
-            self.sig_report.emit("", f"已将 {count} 条永久失败记录重新排队。")
+            self.sig_report.emit("", f"已将 {count} 条失败记录重新排队。")
             self.sig_changed.emit()
             self.wake()
         return count
@@ -47,60 +52,51 @@ class OutboxUploader(QThread):
     def run(self) -> None:
         try:
             while not self._stop.is_set():
-                entry = self.outbox.next_due()
-                if entry is None:
-                    self._wake.wait(2.0)
-                    self._wake.clear()
-                    continue
-                self._process(entry)
+                for entry in self.outbox.pending():
+                    if self._stop.is_set():
+                        return
+                    self._send(entry)
+                self._wake.wait(max(1.0, float(self.cfg.retry_s)))
+                self._wake.clear()
         finally:
             self.sig_changed.emit()
 
-    def _process(self, entry: dict) -> None:
+    def _send(self, entry: dict) -> None:
         cid = str(entry.get("clientLogId") or "")
         if not cid:
             return
-        token = str(entry.get("testSessionToken") or "")
-
-        # 重启/超时后先对账：服务端已有则清理，明确没有才补传。
-        if int(entry.get("attempts") or 0) > 0:
-            try:
-                self.client.get_test_run(token, cid)
-                self.outbox.remove(cid)
-                self.sig_report.emit(cid, "服务器已有该日志，已清理待上传条目。")
-                self.sig_changed.emit()
-                return
-            except ApiError as exc:
-                if exc.code == 404:
-                    pass
-                elif exc.kind == "retryable":
-                    self._retry(entry, exc)
-                    return
-                else:
-                    self._permanent(entry, exc)
-                    return
-            except Exception as exc:             # noqa: BLE001
-                self._retry(entry, exc)
-                return
-
-        payload = self.outbox.payload_path(cid)
         try:
-            gz = payload.read_bytes()
+            gz = self.outbox.payload_path(cid).read_bytes()
         except OSError as exc:
-            self._permanent(entry, f"压缩日志缺失或不可读：{exc}")
+            self.outbox.fail(cid, f"压缩日志缺失：{exc}")
+            self.sig_report.emit(cid, f"上传永久失败（本地记录保留）：{exc}")
+            self.sig_changed.emit()
             return
 
-        metadata = entry.get("metadata") or {}
+        metadata = dict(entry.get("metadata") or {})
+        test_item = str(metadata.get("testItem")
+                        or self.cfg.server_test_item or "")
+        sid = str(entry.get("clientSessionId") or "")
+        if not sid:
+            sid = str(uuid.uuid4())
+            self.outbox.set_session(cid, sid)
         try:
-            receipt = self.client.upload_test_run(token, cid, metadata, gz)
+            session = self._open_session(sid, test_item, cid)
+            metadata["testItem"] = test_item
+            metadata["testSessionId"] = session.test_session_id
+            receipt = self.client.upload_test_run(
+                session.test_session_token, cid, metadata, gz)
         except ApiError as exc:
             if exc.kind == "retryable":
-                self._retry(entry, exc)
+                self._note_retry(entry, exc)
             else:
-                self._permanent(entry, exc)
+                self.outbox.fail(cid, str(exc))
+                self.sig_report.emit(
+                    cid, f"上传永久失败（本地记录保留）：{exc}")
+                self.sig_changed.emit()
             return
         except Exception as exc:                 # noqa: BLE001 —— 绝不逃出线程
-            self._retry(entry, exc)
+            self._note_retry(entry, exc)
             return
 
         self.outbox.remove(cid)
@@ -108,26 +104,25 @@ class OutboxUploader(QThread):
         self.sig_report.emit(cid, note)
         self.sig_changed.emit()
 
-    # ── 结果 ────────────────────────────────────────────────────────────────
-    def _retry(self, entry: dict, exc) -> None:
-        attempts = int(entry.get("attempts") or 0) + 1
-        base = max(1.0, float(self.cfg.retry_base_s))
-        cap = max(base, float(self.cfg.retry_max_s))
-        delay = min(cap, base * (2 ** (attempts - 1)))
-        delay *= 1.0 + random.uniform(0.0, max(0.0, float(self.cfg.retry_jitter)))
-        retry_after = float(getattr(exc, "retry_after", 0.0) or 0.0)
-        if retry_after > delay:
-            delay = retry_after
-        cid = str(entry.get("clientLogId"))
-        self.outbox.mark(cid, attempts=attempts,
-                         nextAt=time.time() + delay,
-                         lastError=str(exc), status=STATUS_PENDING)
-        self.sig_report.emit(cid, f"上传失败，{int(delay)} 秒后重试：{exc}")
-        self.sig_changed.emit()
+    def _open_session(self, client_session_id: str, test_item: str, cid: str):
+        """建会话。失效（过期/撤销）就换一个 ID 再试一次。"""
+        try:
+            return self.client.create_test_session(
+                self.login_token, client_session_id,
+                self.cfg.host_id, test_item)
+        except ApiError as exc:
+            if exc.kind == "retryable":
+                raise
+            sid = str(uuid.uuid4())
+            self.outbox.set_session(cid, sid)
+            return self.client.create_test_session(
+                self.login_token, sid, self.cfg.host_id, test_item)
 
-    def _permanent(self, entry: dict, exc) -> None:
-        cid = str(entry.get("clientLogId"))
-        self.outbox.mark(cid, status=STATUS_PERMANENT, lastError=str(exc),
-                         attempts=int(entry.get("attempts") or 0) + 1)
-        self.sig_report.emit(cid, f"上传永久失败（本地记录保留）：{exc}")
+    def _note_retry(self, entry: dict, exc) -> None:
+        cid = str(entry.get("clientLogId") or "")
+        text = str(exc)
+        if str(entry.get("lastError") or "") == text:
+            return                               # 同一个错误不重复刷屏
+        self.outbox.set_error(cid, text)
+        self.sig_report.emit(cid, f"上传失败，稍后重试：{text}")
         self.sig_changed.emit()

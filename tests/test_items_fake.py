@@ -8,7 +8,7 @@ ITEMS = Path(__file__).resolve().parents[1] / "items"
 
 REAL_ITEMS = [
     "arm.pretest", "arm.home", "arm.estop", "arm.direction",
-    "arm.zero_g", "arm.repeat", "arm.motor_zero", "arm.finalizer",
+    "arm.zero_g", "arm.repeat", "arm.finalizer",
     "ee.gripper_cycles", "ee.hand_cycles", "ee.finalizer",
 ]
 

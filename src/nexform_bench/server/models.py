@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 @dataclass
 class TestSession:
-    """一次测试会话：由 create_test_session 返回，令牌只进内存与 outbox。"""
+    """一次测试会话：由 create_test_session 返回，令牌只进内存。"""
 
     client_session_id: str
     test_session_id: str

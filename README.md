@@ -16,9 +16,8 @@ This repository is a clean rewrite of [`litearm-production-host`](https://github
 - **Logs**: `date / run id` directories with `run.json`, `events.jsonl`, `console.log`, and `items/NN_<item>.log`.
 - **Fault monitor**: during a stress run the item side samples arm state and streams it to the **Fault** tab (axis, reason, action); the tab opens automatically on a new fault and keeps the last snapshot after the run ends.
 - **Direction check with IMU**: `arm.direction` keeps the encoder criteria and can verify the real rotation axis with a WitMotion WT9011DCL end-effector IMU; install calibration is built in and can be re-run per fixture.
-- **SDK auto zero**: `arm.motor_zero` ports the production hit-the-stop zeroing flow (0x23 widen, MIT seek, 0x0C write) with per-axis confirmation.
 - **Run history**: filter the local ledger by date, item, script fragment and result; jump to the run directory.
-- **Upload**: local-first, retry with backoff, idempotent.
+- **Upload**: written locally first; `var/outbox/pending/` is retried every 30 s, deleted on success, 4xx goes to `failed/`, network errors wait for the next pass.
 - **Deployment check**: `--check` validates item manifests, SDK origins and writable directories.
 
 Test-item skeletons cover the arm, gripper and dexterous hand. The hardware layer uses only
@@ -135,9 +134,8 @@ logs/
 ## Known gaps
 
 - **Real-hardware verification (2026-11-30)**: the seven arm items pass on the real arm (`Litearm1.12.3-7J`); end-effector items are unverified because this station has no such hardware (disabled by default via `disabled_items`).
-- **IMU / zeroing**: the IMU direction check and `arm.motor_zero` are covered offline and with the fake SDK, but have not been run on hardware yet.
+- **IMU**: the IMU direction check is covered offline and with the fake SDK, but has not been run on hardware yet.
 - **Standalone binary**: built and smoke-tested (`--check`, frozen listing/child) in CI, but not yet exercised against a real arm.
-- **Zeroing**: `arm.motor_zero` needs firmware ≥ 1.14.2 and writes motor flash (irreversible); it is disabled by default in `config/bench.yaml` so a normal run never includes it. Run it on its own with an operator holding the axis.
 - **Motor identity / parameter comparison**: `litegrip.can` `read_param` can cover it; `save_params` writes flash and is irreversible, so it is not automated.
 - **Criterion calibration**: `arm.repeat` `max_range_rad` and gripper `min_stroke_mm` are placeholders until measured on the real machine.
 - **Upload granularity**: one record per run; per-item records require registering a `testItem` on the server first.
