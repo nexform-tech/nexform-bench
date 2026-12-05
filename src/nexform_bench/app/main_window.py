@@ -25,7 +25,7 @@ from PyQt5.QtWidgets import (
 from ..ledger import store
 from ..maintenance import ACTIONS, read_snapshot, run_action
 
-from ..server.payloads import build_metadata
+from ..server.payloads import build_metadata, enqueue_identify_files
 from .fault_page import FaultPage
 from .run_client import RunClient, list_items
 
@@ -1079,6 +1079,13 @@ class MainWindow(QMainWindow):
             self.outbox.enqueue(
                 client_log_id=self.client_log_id,
                 metadata=metadata, gz_bytes=gz)
+            files = enqueue_identify_files(
+                self.outbox, cfg=self.cfg, session=self.session,
+                record=record, run_dir=self.run_dir)
+            if files:
+                self._append_log(
+                    "info", "上传",
+                    f"辨识参数文件已单独入队：{len(files)} 个。")
             self.uploader.wake()
             self._append_log("info", "上传", "已加入上传队列。")
         except Exception as exc:                 # noqa: BLE001 —— 本地记录已落盘
