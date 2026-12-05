@@ -47,10 +47,11 @@ def test_login_create_session_and_upload(tmp_path):
         events.write_text('{"t":"log","text":"hi"}\n', encoding="utf-8")
         gz, sha, gz_bytes, raw_bytes = store.gzip_file(events)
         metadata = build_metadata(
-            cfg=cfg, session=session, test_session=test_session,
+            cfg=cfg, session=session,
             client_log_id=client_log_id, record=record,
             test_item="bench.run", gz_sha256=sha,
             gz_bytes=gz_bytes, raw_bytes=raw_bytes)
+        metadata["testSessionId"] = test_session.test_session_id
 
         assert store.is_client_log_id(metadata["clientLogId"])
         receipt = client.upload_test_run(
@@ -77,10 +78,11 @@ def test_mock_rejects_non_uuid_client_log_id(tmp_path):
         gz, sha, gz_bytes, raw_bytes = store.gzip_file(events)
         cfg = load_config()
         metadata = build_metadata(
-            cfg=cfg, session=session, test_session=test_session,
+            cfg=cfg, session=session,
             client_log_id="20261203-093709-2ead", record={},
             test_item="bench.run", gz_sha256=sha,
             gz_bytes=gz_bytes, raw_bytes=raw_bytes)
+        metadata["testSessionId"] = test_session.test_session_id
 
         with pytest.raises(ApiError) as exc:
             client.upload_test_run(
@@ -108,10 +110,11 @@ def test_mock_rejects_test_item_mismatch(tmp_path):
         cfg = load_config()
         cid = str(uuid.uuid4())
         metadata = build_metadata(
-            cfg=cfg, session=session, test_session=test_session,
+            cfg=cfg, session=session,
             client_log_id=cid, record={},
             test_item="bench.run", gz_sha256=sha,
             gz_bytes=gz_bytes, raw_bytes=raw_bytes)
+        metadata["testSessionId"] = test_session.test_session_id
 
         with pytest.raises(ApiError) as exc:
             client.upload_test_run(

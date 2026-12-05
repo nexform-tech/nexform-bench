@@ -45,7 +45,7 @@ class RobotState:
         self.drop_hold_reason = 0
         self.joints = [_Joint() for _ in range(7)]
         for joint in self.joints:
-            # DM 状态字：1 = 使能正常，0 = 未使能；自动标零的使能判据要求全 1。
+            # DM 状态字：1 = 使能正常，0 = 未使能。
             joint.err = 1 if enabled else 0
         for index, value in enumerate(q):
             self.joints[index].q = float(value)
@@ -109,7 +109,7 @@ _QMIN = [-2.809547, -1.727547, -2.809547, -3.071547,
          -2.809547, -1.553547, -1.553547]
 _QMAX = [2.809547, 1.727547, 2.809547, 0.017547,
          2.809547, 1.553547, 1.553547]
-#: 物理硬限位（自动标零撞挡用）：软限位放宽后仍不能越过。
+#: 物理硬限位：软限位放宽后仍不能越过。
 _HARD_MIN = [-2.827433, -1.745329, -2.827433, -3.089233,
              -2.827433, -1.570796, -1.570796]
 _HARD_MAX = [2.827433, 1.745329, 2.827433, 0.034907,
@@ -128,7 +128,7 @@ class JointParam:
 
 
 class _Params:
-    """假参数区：软限位可读写，用于自动标零的放宽/恢复路径。"""
+    """假参数区：软限位可读写。"""
 
     def __init__(self, arm):
         self._arm = arm
@@ -268,12 +268,6 @@ class Arm:
                                      min(self._limits[1][i], float(v)))))
             for i, v in enumerate(q)]
         self._dq = [0.0] * 7
-
-    def motor_zero(self, axes=None, timeout=None):
-        for axis in (axes or range(7)):
-            self._q[int(axis)] = 0.0
-        self._mode = 0
-        return Msg(RobotState(self._q, self._dq, self._enabled, self._mode))
 
     def get_tcp(self, timeout=0.6):
         return Msg((self._q[0] * 100.0, self._q[1] * 100.0,

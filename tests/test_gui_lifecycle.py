@@ -23,7 +23,7 @@ USERS = REPO / "server" / "users.json"
 
 
 
-def _make_window(tmp_path, *, checked, retries=1, stop_server=False):
+def _make_window(tmp_path, *, checked, stop_server=False):
     server = MockAuthServer(USERS, tmp_path / "uploads", "127.0.0.1", 0)
     server.start()
     client = ServerClient(server.url, timeout=3)
@@ -38,10 +38,10 @@ def _make_window(tmp_path, *, checked, retries=1, stop_server=False):
     cfg.logs_dir = tmp_path / "logs"
     cfg.outbox_dir = tmp_path / "outbox"
     cfg.items_dirs = [ITEMS]
-    cfg.session_retry_attempts = retries
+    cfg.retry_s = 1.0
 
     outbox = Outbox(cfg.outbox_dir)
-    uploader = OutboxUploader(client, outbox, cfg)
+    uploader = OutboxUploader(client, outbox, cfg, session.token)
     uploader.start()
     window = MainWindow(cfg, session, client,
                         uploader=uploader, outbox=outbox, fake=True)
@@ -136,18 +136,15 @@ def test_close_window_while_running(qt_app, tmp_path, monkeypatch):
         _teardown(window, uploader, server)
 
 
-def test_session_gate_failure_does_not_stick_busy(qt_app, tmp_path,
-                                                  monkeypatch):
-    shown = []
-    monkeypatch.setattr(QMessageBox, "critical",
-                        staticmethod(lambda *args, **kwargs: shown.append(args)))
+def test_offline_server_still_runs_and_queues(qt_app, tmp_path):
+    """服务端不可达也能跑完；记录留在待上传队列。"""
     window, uploader, server, _cfg = _make_window(
-        tmp_path, checked={"demo.hello"}, retries=1, stop_server=True)
+        tmp_path, checked={"demo.hello"}, stop_server=True)
     try:
         window._on_start()
-        pump(qt_app, lambda: not window._busy, 20, "闸门失败")
-        assert window.run_client is None
-        assert shown, "应弹出无法开始测试的提示"
+        pump(qt_app, lambda: window._run_done, 30, "运行结束")
+        assert (window.run_dir / "run.json").is_file()
+        assert window.uploader.counts()[0] == 1
     finally:
         _teardown(window, uploader, server)
 

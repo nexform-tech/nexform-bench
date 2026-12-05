@@ -45,7 +45,7 @@ def test_full_run_then_upload(qt_app, tmp_path):
         cfg.items_dirs = [FIXTURE_ITEMS]
 
         outbox = Outbox(cfg.outbox_dir)
-        uploader = OutboxUploader(client, outbox, cfg)
+        uploader = OutboxUploader(client, outbox, cfg, session.token)
         uploader.start()
         try:
             window = MainWindow(cfg, session, client,
@@ -117,7 +117,7 @@ def test_gui_full_run_with_fake_sdk(qt_app, tmp_path, monkeypatch):
         cfg.items_dirs = [ITEMS]
 
         outbox = Outbox(cfg.outbox_dir)
-        uploader = OutboxUploader(client, outbox, cfg)
+        uploader = OutboxUploader(client, outbox, cfg, session.token)
         uploader.start()
         try:
             window = MainWindow(cfg, session, client,

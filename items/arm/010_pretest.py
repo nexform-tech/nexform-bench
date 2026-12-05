@@ -1,13 +1,16 @@
 # -*- coding: utf-8 -*-
-"""整臂前置：连接、固件版本、授权、关节参数读数。只读，不使能、不动作。"""
+"""整臂前置：连接、清错 + 复位、固件版本、授权、关节参数。
+
+注意：固件 `reset()` 会顺带失能整臂（`ctrl_reset` 里 `enabled=false`）。
+"""
 
 ITEM = {
     "id": "arm.pretest",
-    "title": "整臂前置：连接 / 固件 / 授权",
+    "title": "整臂前置：连接 / 清错复位 / 固件 / 授权",
     "domain": "arm",
     "order": 10,
     "requires": ["stm32"],
-    "description": "只读检查：固件版本、授权状态、7 组关节参数。",
+    "description": "清错 + 复位，然后只读检查固件、授权与 7 组关节参数（reset 会失能整臂）。",
     "timeout_s": 60,
 }
 
@@ -26,9 +29,17 @@ def run(ctx):
 
         state = hw.state_of(arm)
         ctx.info(f"当前状态：mode={state.mode}（{state.mode_name}），"
-                 f"enabled={state.enabled}")
+                 f"enabled={state.enabled}，faulted={state.faulted}")
         if state.q:
             ctx.info("当前 q(rad)：" + "  ".join(f"{v:+.3f}" for v in state.q))
+
+        ctx.info("执行清错 + 复位")
+        arm.clear_faults()
+        arm.reset()
+        ctx.sleep(0.5)
+        state = hw.state_of(arm)
+        ctx.info(f"清错复位后：mode={state.mode}（{state.mode_name}），"
+                 f"enabled={state.enabled}，faulted={state.faulted}")
 
         license_info = arm.license()
         ctx.info(f"授权：{license_info.state_name}（UID {license_info.uid_hex}）")

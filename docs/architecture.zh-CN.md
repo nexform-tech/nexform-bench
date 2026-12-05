@@ -23,25 +23,26 @@ NexForm Bench 是 NexForm 产品体系的出厂测试台。它让操作员登录
 | 硬件会话 `items/_common/bench_hw.py` | 钉住 SDK、打开/关闭会话、注册安全回调、运行中采样 `arm_state` | 三个 SDK |
 | 故障页 `app/fault_page.py` | 逐轴故障原因/处置、事件历史、清故障/复位/只读读取 | PyQt5、`maintenance.py` |
 | 台账与日志 `ledger/store.py` | `run.json` / `events.jsonl` / 单项日志 / `index.jsonl` | 本地磁盘 |
-| 服务端客户端 `server/` | 登录、建测试会话、multipart 上传、outbox 重试、GET 对账 | `litearm-production-server` API |
+| 服务端客户端 `server/` | 登录、建测试会话、multipart 上传、pending/failed 队列 | `litearm-production-server` API |
 | 本机占位服务 `mock_auth_server.py` | 离线联调用 `/api/v1` | 标准库 |
 
 ## 数据流
 
 1. 操作员登录，主界面在**独立子进程**里发现测试项清单（上位机不导入测试项代码）。
 2. 操作员在当前目录 Tab 页（一个脚本目录一个 Tab）里勾选、排序，点「开始测试」；只运行该页勾选的项。
-3. 上位机创建测试会话，然后启动一个运行器子进程。
+3. 上位机启动一个运行器子进程（测试期间不联网）。
 4. 子进程按顺序执行；每条事件同时写入 `events.jsonl`、单项日志和 stdout 协议流。
    机械臂会话还会定期发 `arm_state`（模式/使能/断轴位图/故障原因），驱动底部「故障」页；
    运行时上位机不碰 CDC，空闲时才用「读取一次」只读连一次。
 5. 人工确认通过 `ask` 事件发到界面，界面向子进程回 `answer`。
 6. 运行结束，上位机写 `run.json`、追加 `index.jsonl`，把 `events.jsonl` 压缩后放进上传队列。
-7. 上传线程异步发送；失败的条目留在 outbox，按退避重试。
+7. 上传线程每 `retry_s` 秒把 `var/outbox/pending/` 传一轮：上传前现建测试会话；
+   成功删文件，4xx 移到 `failed/`，断网/5xx 留在 `pending/` 下次再传。
 
 两个 ID 刻意分开：`run_id`（时间戳 + 随机 hex）只做本地日志目录名；
-`client_log_id` 是 UUID，同时作为服务端 `clientLogId`、outbox 文件名与
-`Idempotency-Key`。服务端要求 UUID，两者绝不能混用。旧版本写入的
-非 UUID outbox 条目会在启动时自动迁移。
+`client_log_id` 是 UUID，同时作为服务端 `clientLogId`、待传文件名与
+`Idempotency-Key`。旧版根目录下的队列条目会在启动时自动移进 `pending/`
+或 `failed/`。
 
 ## 进程与安全
 

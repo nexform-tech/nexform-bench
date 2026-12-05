@@ -25,7 +25,6 @@ from PyQt5.QtWidgets import (
 from ..ledger import store
 from ..maintenance import ACTIONS, read_snapshot, run_action
 
-from ..server.gate import SessionGate
 from ..server.payloads import build_metadata
 from .fault_page import FaultPage
 from .run_client import RunClient, list_items
@@ -132,8 +131,6 @@ class MainWindow(QMainWindow):
         self._busy = False
 
         self.run_client: Optional[RunClient] = None
-        self.gate: Optional[SessionGate] = None
-        self.test_session = None
         self.run_id = ""
         #: 上传用 ID（UUID），与本地 run_id 解耦；服务端契约要求 UUID。
         self.client_log_id = ""
@@ -145,7 +142,6 @@ class MainWindow(QMainWindow):
         self.outcome: Optional[dict] = None
         self._run_end_seen = False
         self._run_done = False
-        self._pending_ids: List[str] = []
         self._first_load = True
         self._closing = False
         self._maintenance_running = False
@@ -721,45 +717,13 @@ class MainWindow(QMainWindow):
             if not self._confirm_start(group, ids):
                 self._append_log("warn", "框架", "操作员取消开始测试。")
                 return
-            test_item = str(self.cfg.server_test_item or "")
-            self.test_session = None
-            self._pending_ids = list(ids)
             self._set_busy(True)
             self._append_log("info", "框架",
                              f"起始分组：{group}（{len(ids)} 项）")
-            self._append_log("info", "框架",
-                             f"创建测试会话（testItem={test_item}）…")
-            gate = SessionGate(self.client, self.cfg, self.session.token,
-                               test_item, self.cfg.product_model)
-            self.gate = gate
-            gate.sig_ready.connect(self._on_session_ready)
-            gate.sig_failed.connect(self._on_session_failed)
-            gate.sig_note.connect(
-                lambda text: self._append_log("warn", "会话", text))
-            gate.finished.connect(self._on_gate_finished)
-            gate.start()
+            self._start_run(ids)
         finally:
             self._starting = False
             self._apply_button_state()
-
-    def _on_session_ready(self, session) -> None:
-        if self._closing:
-            return
-        self.test_session = session
-        ids = list(getattr(self, "_pending_ids", []) or [])
-        if not ids:
-            self._set_busy(False)
-            return
-        self._start_run(ids)
-
-    def _on_session_failed(self, message: str, kind: str) -> None:
-        self._append_log("error", "会话", str(message))
-        QMessageBox.critical(self, "无法开始测试", str(message))
-        self._set_busy(False)
-        self._focus_serial()
-
-    def _on_gate_finished(self) -> None:
-        self.gate = None
 
     def _start_run(self, ids: List[str]) -> None:
         started_at = store.now_iso()
@@ -1077,10 +1041,6 @@ class MainWindow(QMainWindow):
             run_id=self.run_id, session=self.session, cfg=self.cfg,
             outcome=outcome,
             client_log_id=self.client_log_id,
-            client_session_id=str(getattr(self.test_session,
-                                          "client_session_id", "") or ""),
-            test_session_id=str(getattr(self.test_session,
-                                        "test_session_id", "") or ""),
             started_at=str(outcome.get("started_at") or ""),
             ended_at=str(outcome.get("ended_at") or ""),
             device_serial=str(self.run_serial or ""),
@@ -1105,10 +1065,6 @@ class MainWindow(QMainWindow):
         if self.uploader is None or self.outbox is None:
             self._append_log("warn", "上传", "未启用上传队列。")
             return
-        if self.test_session is None:
-            self._append_log("warn", "上传",
-                             "没有测试会话，记录只保留在本地。")
-            return
         events_path = self.run_dir / "events.jsonl"
         if not events_path.is_file():
             self._append_log("warn", "上传", "没有 events.jsonl，跳过上传。")
@@ -1117,16 +1073,12 @@ class MainWindow(QMainWindow):
             gz, sha, gz_bytes, raw_bytes = store.gzip_file(events_path)
             metadata = build_metadata(
                 cfg=self.cfg, session=self.session,
-                test_session=self.test_session,
                 client_log_id=self.client_log_id, record=record,
                 test_item=record.get("test_item") or "",
                 gz_sha256=sha, gz_bytes=gz_bytes, raw_bytes=raw_bytes)
             self.outbox.enqueue(
                 client_log_id=self.client_log_id,
-                test_session_token=self.test_session.test_session_token,
-                metadata=metadata, gz_bytes=gz,
-                tester=self.session.username,
-                server_url=self.client.base_url)
+                metadata=metadata, gz_bytes=gz)
             self.uploader.wake()
             self._append_log("info", "上传", "已加入上传队列。")
         except Exception as exc:                 # noqa: BLE001 —— 本地记录已落盘
@@ -1138,9 +1090,9 @@ class MainWindow(QMainWindow):
         if self.uploader is None:
             self.lbl_queue.setText("上传队列：未启用")
             return
-        pending, permanent = self.uploader.counts(self.session.username)
-        self.lbl_queue.setText(f"上传队列：待上传 {pending}｜永久失败 {permanent}")
-        self.btn_requeue.setEnabled(permanent > 0)
+        pending, failed = self.uploader.counts()
+        self.lbl_queue.setText(f"上传队列：待上传 {pending}｜失败 {failed}")
+        self.btn_requeue.setEnabled(failed > 0)
 
     def _retry_upload(self) -> None:
         if self.uploader is not None:
@@ -1148,7 +1100,7 @@ class MainWindow(QMainWindow):
 
     def _requeue_upload(self) -> None:
         if self.uploader is not None:
-            self.uploader.requeue_permanent(self.session.username)
+            self.uploader.requeue_failed()
 
     # ── 日志 ────────────────────────────────────────────────────────────────
     def _append_log(self, level: str, item: str, text: str,
@@ -1182,11 +1134,8 @@ class MainWindow(QMainWindow):
             if answer != QMessageBox.Yes:
                 event.ignore()
                 return
-        # 从这里开始真的退出：先掐掉会话闸门，再停运行器，最后停上传线程。
+        # 从这里开始真的退出：先停运行器，最后停上传线程。
         self._closing = True
-        if self.gate is not None and self.gate.isRunning():
-            self.gate.requestInterruption()
-            self.gate.wait(3000)
         if self.run_client is not None and self.run_client.running():
             self.run_client.estop()
             if not self.run_client.wait(3000):

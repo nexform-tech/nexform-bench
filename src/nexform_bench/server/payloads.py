@@ -13,13 +13,12 @@ def result_wire(record: dict) -> str:
     return {"pass": "PASS", "fail": "FAIL", "aborted": "ABORTED"}.get(value, "FAIL")
 
 
-def build_metadata(*, cfg, session, test_session, client_log_id: str,
+def build_metadata(*, cfg, session, client_log_id: str,
                    record: dict, test_item: str, gz_sha256: str,
                    gz_bytes: int, raw_bytes: int) -> dict:
+    """上传 metadata。`testSessionId` 由上传线程在发送前补上。"""
     return {
         "clientLogId": str(client_log_id),
-        "clientSessionId": str(getattr(test_session, "client_session_id", "") or ""),
-        "testSessionId": str(getattr(test_session, "test_session_id", "") or ""),
         "hostId": str(getattr(cfg, "host_id", "") or ""),
         "testItem": str(test_item),
         "productModel": str(record.get("product_model")

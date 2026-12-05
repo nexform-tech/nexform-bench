@@ -24,8 +24,7 @@ app:
   # 本工位不支持的测试项（glob，按 id 匹配）；界面里默认不勾选，
   # 但操作员可以手工勾选强制本次运行（危险项自身仍会二次确认）。
   # 这台工位只接整臂，没有末端执行器。
-  # arm.motor_zero 写电机 Flash 零点、不可逆，默认不勾选。
-  disabled_items: ["ee.*", "arm.motor_zero"]
+  disabled_items: ["ee.*"]
   logs_dir: "logs"
   outbox_dir: "var/outbox"
 
@@ -39,10 +38,8 @@ server:
   test_item: "arm.full.bare"
   # 产品型号预检（GET /api/v1/product-models）。空列表 = 跳过预检。
   product_models: []
-  retry_base_s: 30
-  retry_max_s: 3600
-  retry_jitter: 0.2
-  session_retry_attempts: 3
+  # 上传队列：每轮重试的间隔（秒）。
+  retry_s: 30
   mock:
     # 正常启动是否自动拉起本机占位服务（仅 base_url 指向本机时有意义）。
     autostart: false
