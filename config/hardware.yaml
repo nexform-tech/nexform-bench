@@ -14,6 +14,10 @@ sdk_paths:
   - "sdk/litegrip-python/src"
   - "sdk/linkerbot-python-sdk/src"
 
+identify:
+  # 96 参数动力学辨识工具（外部可执行）。空 = 跳过该项。
+  tool: "/home/llx/litearm-identify-linux-x64/10_identify"
+
 arm:
   # 空 = 自动探测 STM32 CDC（1d50:606f）；不再绑定 by-id。
   # 需要固定某一台时才填 /dev/serial/by-id/...。

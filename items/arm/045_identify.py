@@ -1,0 +1,295 @@
+# -*- coding: utf-8 -*-
+"""动力学辨识：工具只负责采集/求解，参数由上位机写入固件并固化。
+
+步骤：
+
+1. `10_identify --go ...`：采集 + 求解，生成 `SN_*.yaml`
+2. 解析 YAML，用 litearm-python 按 `litearm-tool-stm32` 的导入方式写：
+   摩擦（0x26 item 9/10/11）→ 刚体 1..7（0x30）→ jm（0x33）→ commit（0x32）
+3. 读回逐项比对；不一致就拒绝固化
+4. `save_params()`（0x25）固化到 Flash；检查 `model.status().dirty == 0`
+
+辨识出的 body10 / 摩擦 / jm 同时作为 `identify_params` 事件写入 `events.jsonl`，
+随日志一起上传；`identify/SN_*.yaml` 由上位机在收尾时作为独立记录再传一份。
+写模型与固化都要求失能，机械臂可能下垂。
+"""
+
+import math
+import os
+import shlex
+import struct
+import subprocess
+import threading
+from pathlib import Path
+
+import yaml
+
+ITEM = {
+    "id": "arm.identify",
+    "title": "动力学辨识（96 参数）",
+    "domain": "arm",
+    "order": 45,
+    "requires": ["stm32"],
+    "description": "辨识 96 参数，写入固件并固化到 Flash；会真实运动，写 Flash 不可逆。",
+    "timeout_s": 1400,
+    "criteria": {
+        "cycles": 4,
+        "full_inertia": True,
+        "home_first": True,
+        "timeout_s": 900,
+        "write_model": True,
+        "write_jm": True,
+        "write_friction": True,
+        "confirm": True,
+        "readback_tol": 1e-6,
+        "persist": True,
+    },
+}
+
+#: 与固件 `DYN_MODEL_BODY_PARAMS` 同序。
+BODY_KEYS = ("m", "cmx", "cmy", "cmz", "ixx", "ixy", "ixz", "iyy", "iyz", "izz")
+JOINTS = 7
+MASK_BODY = 0x0FE          # body 1..7
+MASK_WRITTEN = 0x2FE       # body 1..7 + jm
+FRICTION_ITEMS = (9, 10, 11)   # fv / fc0 / fc1
+
+
+def _f32(value) -> float:
+    return struct.unpack("<f", struct.pack("<f", float(value)))[0]
+
+
+def _num(dyn: dict, key: str, where: str) -> float:
+    if key not in dyn:
+        raise ValueError(f"{where} 缺 dynamics_parameters.{key}")
+    try:
+        value = float(dyn[key])
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{where}.{key} 不是数值：{dyn[key]!r}") from exc
+    if not math.isfinite(value):
+        raise ValueError(f"{where}.{key} 非有限：{value}")
+    return value
+
+
+def _load_result(path: Path):
+    """解析 10_identify 的 SN YAML：7 关节 body10 / fv / fc0 / fc1 / jm。"""
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    robot = ((data or {}).get("robot_group") or {}).get("robot") or []
+    if not robot or not isinstance(robot[0], dict):
+        raise ValueError("SN YAML 缺少 robot_group.robot[0]")
+    joints = robot[0].get("joint") or []
+    if len(joints) != JOINTS:
+        raise ValueError(f"SN YAML 关节数 {len(joints)}，期望 {JOINTS}")
+
+    bodies, friction, jm = [], {item: [] for item in FRICTION_ITEMS}, []
+    for index, joint in enumerate(joints, 1):
+        dyn = (joint or {}).get("dynamics_parameters") or {}
+        where = f"joint[{index - 1}]"
+        bodies.append([_num(dyn, key, where) for key in BODY_KEYS])
+        friction[9].append(_num(dyn, "fv", where))
+        friction[10].append(_num(dyn, "fc0", where))
+        friction[11].append(_num(dyn, "fc1", where))
+        jm.append(_num(dyn, "jm", where))
+    return bodies, friction, jm
+
+
+def _run_tool(ctx, tool_path, args, timeout: float, label: str) -> int:
+    ctx.info(f"{label}：" + " ".join(shlex.quote(a) for a in args))
+    proc = subprocess.Popen(
+        args, cwd=str(tool_path.parent),
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        text=True, bufsize=1)
+
+    def _pump():
+        for line in proc.stdout:
+            ctx.log(line.rstrip())
+
+    reader = threading.Thread(target=_pump, daemon=True)
+    reader.start()
+
+    def _stop(reason: str) -> None:
+        ctx.warn(f"停止{label}：{reason}")
+        proc.terminate()
+        try:
+            proc.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+
+    ctx.on_safety_stop(_stop)
+    try:
+        code = proc.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
+        ctx.error(f"{label}超时（>{timeout:g}s），已终止")
+        code = -1
+    finally:
+        reader.join(timeout=2.0)
+    return code
+
+
+def _write_and_persist(ctx, arm, bodies, friction, jm) -> None:
+    """写 RAM、读回校验、固化 Flash。失败抛 RuntimeError。"""
+    from _common import bench_hw as hw
+
+    if int(getattr(arm, "n", 0) or 0) != JOINTS:
+        raise RuntimeError(f"整臂关节数为 {arm.n}，期望 {JOINTS}")
+    if not arm.model.probe():
+        raise RuntimeError("固件不支持模型在线导入（0x34 探测失败）")
+    status = arm.model.status().value
+    if int(status.staged_mask) != 0:
+        raise RuntimeError(
+            f"固件有未提交的模型 staging（mask=0x{int(status.staged_mask):03X}）")
+
+    state = hw.state_of(arm)
+    if state.enabled:
+        ctx.warn("写模型需要失能整臂，机械臂可能下垂")
+        arm.disable()
+        ctx.sleep(0.3)
+
+    write_friction = bool(ctx.criteria("write_friction", True))
+    write_jm = bool(ctx.criteria("write_jm", True))
+
+    if write_friction:
+        # 与工具同一条契约：fv>=0, fc0>=0, fc1<=0；微小负值钳到 0。
+        for index in range(JOINTS):
+            fv, fc0, fc1 = (friction[9][index], friction[10][index],
+                            friction[11][index])
+            if fv < -1e-12 or fc0 < -1e-12 or fc1 > 1e-12:
+                raise RuntimeError(
+                    f"J{index + 1} 摩擦不满足 (fv>=0, fc0>=0, fc1<=0)："
+                    f"fv={fv:g}, fc0={fc0:g}, fc1={fc1:g}")
+        friction = {
+            9: [max(0.0, v) for v in friction[9]],
+            10: [max(0.0, v) for v in friction[10]],
+            11: [min(0.0, v) for v in friction[11]],
+        }
+        for item in FRICTION_ITEMS:
+            arm.set_ff_vec(item, friction[item])
+    for index, body in enumerate(bodies, 1):
+        arm.model.set_body(index, body)
+    mask = MASK_BODY
+    if write_jm:
+        arm.model.set_jm(jm)
+        mask = MASK_WRITTEN
+    arm.model.commit(mask)
+    ctx.info(f"模型已提交（mask=0x{mask:03X}），开始读回比对")
+
+    tol = float(ctx.criteria("readback_tol", 1e-6))
+    diffs = []
+    for index, body in enumerate(bodies, 1):
+        got = [float(v) for v in arm.model.get_body(index).value]
+        for key, want, have in zip(BODY_KEYS, body, got):
+            if abs(_f32(want) - have) > tol:
+                diffs.append(f"body{index}.{key}: {want!r} → {have!r}")
+    if write_jm:
+        got = [float(v) for v in arm.model.get_jm().value]
+        for index, (want, have) in enumerate(zip(jm, got), 1):
+            if abs(_f32(want) - have) > tol:
+                diffs.append(f"jm{index}: {want!r} → {have!r}")
+    if write_friction:
+        for item in FRICTION_ITEMS:
+            got = [float(v) for v in arm.get_ff_vec(item).value]
+            for index, (want, have) in enumerate(zip(friction[item], got), 1):
+                if abs(_f32(want) - have) > tol:
+                    diffs.append(f"item{item}[{index}]: {want!r} → {have!r}")
+    if diffs:
+        raise RuntimeError("读回不一致，拒绝固化：" + "；".join(diffs[:6]))
+
+    if not ctx.criteria("persist", True):
+        return
+    ctx.info("读回校验通过，执行 save_params()（0x25）固化到 Flash")
+    arm.save_params()
+    ctx.sleep(0.5)
+    status = arm.model.status().value
+    ctx.info(f"固化后 model status：override={status.override} dirty={status.dirty}")
+    if int(status.dirty) != 0:
+        raise RuntimeError("固化后 dirty 仍为 1，Flash 可能未落盘")
+
+
+def run(ctx):
+    if ctx.fake:
+        ctx.info("fake：跳过动力学辨识")
+        return ctx.pass_("fake 动力学辨识")
+
+    from _common import bench_hw as hw
+
+    tool = str(hw.section("identify").get("tool") or "").strip()
+    if not tool:
+        return ctx.skip("未配置 identify.tool")
+    tool_path = Path(tool).expanduser()
+    if not tool_path.is_file() or not os.access(tool_path, os.X_OK):
+        return ctx.fail(f"辨识工具不可执行：{tool_path}")
+    if ctx.run_dir is None:
+        return ctx.fail("没有运行目录，无法保存辨识结果")
+
+    out_dir = Path(ctx.run_dir) / "identify"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    port = str(hw.section("arm").get("port") or "").strip()
+
+    # 1. 采集 + 求解
+    args = [str(tool_path), "--go", "--cycles",
+            str(int(ctx.criteria("cycles", 4))),
+            "--output", str(out_dir)]
+    if ctx.criteria("full_inertia", True):
+        args.append("--full-inertia")
+    if ctx.criteria("home_first", True):
+        args.append("--home-first")
+    if port:
+        args += ["--port", port]
+
+    code = _run_tool(ctx, tool_path, args,
+                     float(ctx.criteria("timeout_s", 900)), "辨识")
+    results = sorted(out_dir.glob("SN_*.yaml"))
+    if code != 0:
+        return ctx.fail(f"辨识工具退出码 {code}")
+    if not results:
+        return ctx.fail(f"辨识工具没有生成 SN_*.yaml：{out_dir}")
+    result = results[-1]
+    ctx.info(f"辨识结果：{result}")
+
+    # 2. 解析并写进日志（随 events.jsonl 一起上传）
+    try:
+        bodies, friction, jm = _load_result(result)
+    except (OSError, ValueError, yaml.YAMLError) as exc:
+        return ctx.fail(f"解析辨识结果失败：{exc}")
+    ctx.emit_event(
+        "identify_params",
+        result=result.name,
+        bodies=bodies,
+        friction={"fv": friction[9], "fc0": friction[10], "fc1": friction[11]},
+        jm=jm)
+
+    # 3. 写固件 + 固化
+    written = persisted = False
+    if ctx.criteria("write_model", True):
+        if ctx.criteria("confirm", True) and not ctx.confirm(
+                "将先失能整臂（可能下垂），然后写入 96 参数"
+                + ("并固化到 Flash（0x25，整扇区擦除，不可逆）"
+                   if ctx.criteria("persist", True) else "（只写 RAM）")
+                + "。确认继续？", default=False):
+            return ctx.fail("操作员取消写入；结果保留在 " + str(result))
+
+        with hw.arm_session(ctx, enable=False) as arm:
+            try:
+                _write_and_persist(ctx, arm, bodies, friction, jm)
+            except Exception as exc:                 # noqa: BLE001
+                return ctx.fail(str(exc))
+        written = True
+        persisted = bool(ctx.criteria("persist", True))
+
+    if not written:
+        detail = f"动力学辨识完成（{result.name}，未写固件）"
+    elif persisted:
+        detail = f"动力学辨识完成并固化 Flash（{result.name}）"
+    else:
+        detail = f"动力学辨识完成并写入固件 RAM（{result.name}，未固化 Flash）"
+    return ctx.pass_(detail, data={"result": str(result),
+                                   "model_written": written,
+                                   "persisted": persisted})
+
+
+if __name__ == "__main__":
+    import sys as _sys
+    _sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from _common.standalone import main as _standalone
+    raise SystemExit(_standalone(__file__))
