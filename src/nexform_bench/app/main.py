@@ -248,6 +248,11 @@ def main(argv=None) -> int:
         app.setApplicationName("nexform-bench")
         app.setStyle("Fusion")
         app.setFont(QFont("Noto Sans CJK SC", 10))
+        # 登录框是此时唯一的窗口：accept() 关闭它会触发 lastWindowClosed，
+        # 若此时 quitOnLastWindowClosed 为 True，事件循环会在主窗口 show()
+        # 之后立刻退出（表现为登录成功但进程 EXIT=0、界面不出现）。
+        # 先关掉这个自动退出，等主窗口 show() 后再恢复。
+        app.setQuitOnLastWindowClosed(False)
 
         from ..server.client import ServerClient
         from ..server.outbox import Outbox
@@ -271,6 +276,7 @@ def main(argv=None) -> int:
                             uploader=uploader, outbox=outbox,
                             fake=cfg.fake)
         window.show()
+        app.setQuitOnLastWindowClosed(True)
         return app.exec_()
     finally:
         if uploader is not None:
