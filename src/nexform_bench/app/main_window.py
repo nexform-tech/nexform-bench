@@ -39,6 +39,7 @@ STATUS_TEXT = {
     "invalid": "清单错误",
     "disabled": "未启用",
     "manual": "手动启用",
+    "auto": "自动",
 }
 STATUS_COLOR = {
     "pending": "#666666",
@@ -50,6 +51,7 @@ STATUS_COLOR = {
     "invalid": "#c0392b",
     "disabled": "#999999",
     "manual": "#8a4b00",
+    "auto": "#0b64c8",
 }
 LOG_COLOR = {
     "info": "#333333",
@@ -59,6 +61,32 @@ LOG_COLOR = {
 }
 
 COL_CHECK, COL_TITLE, COL_DOMAIN, COL_SCRIPT, COL_STATUS, COL_DETAIL = range(6)
+
+#: 运行前后置在列表里的固定行：不可取消勾选，由运行器强制执行。
+LIFECYCLE_ACTIVATE = "arm.lifecycle_activate"
+LIFECYCLE_ERASE = "arm.lifecycle_erase"
+LIFECYCLE_SPECS = (
+    {
+        "id": LIFECYCLE_ACTIVATE,
+        "title": "激活授权（自动）",
+        "domain": "arm",
+        "group": "arm",
+        "path": "",
+        "fixed": True,
+        "order": -1000,
+        "description": "运行开始前自动执行：读 0x2F → 领凭据 → 0x3F 写入 → 回读；不可取消。",
+    },
+    {
+        "id": LIFECYCLE_ERASE,
+        "title": "擦除授权（自动）",
+        "domain": "arm",
+        "group": "arm",
+        "path": "",
+        "fixed": True,
+        "order": 100000,
+        "description": "运行结束后自动执行（停止/急停也执行）：DFU 擦 sector 6 → reset → 回读 state=0；会先失能。",
+    },
+)
 
 
 class MaintenanceWorker(QThread):
@@ -356,6 +384,7 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, "无法读取测试项", str(exc))
             return
         specs = {str(s["id"]): s for s in (data.get("items") or [])}
+        self._inject_fixed_specs(specs)
         errors = list(data.get("errors") or [])
         shadows = list(data.get("shadows") or [])
 
@@ -367,7 +396,9 @@ class MainWindow(QMainWindow):
         self._normalize_order()
         if self._first_load:
             # 默认选中：所有 Tab 页里**可用**的脚本；未启用项不勾选。
-            self.checked = {i for i in self.order if not self._is_disabled(i)}
+            self.checked = {i for i in self.order
+                            if not self._is_disabled(i)
+                            and not self._is_fixed(i)}
             self._first_load = False
         else:
             # 刷新列表保留操作员的手动勾选（包括手动勾选的未启用项）。
@@ -389,6 +420,14 @@ class MainWindow(QMainWindow):
                 "以下测试项被忽略（详见运行日志）：\n" + "\n".join(
                     f"· {Path(str(e.get('path'))).name}：{e.get('error')}"
                     for e in errors[:8]))
+
+    def _inject_fixed_specs(self, specs: Dict[str, dict]) -> None:
+        """把运行前后置作为固定行插进列表；真实测试项同名时不覆盖。"""
+        for spec in LIFECYCLE_SPECS:
+            specs.setdefault(str(spec["id"]), dict(spec))
+
+    def _is_fixed(self, item_id: str) -> bool:
+        return bool(self.specs.get(item_id, {}).get("fixed"))
 
     def _make_item_table(self) -> QTableWidget:
         """一个分组页里的表格；列与交互行为对所有分组一致。"""
@@ -450,7 +489,12 @@ class MainWindow(QMainWindow):
                          item_id: str) -> None:
         spec = self.specs[item_id]
         check = QTableWidgetItem()
-        if self._is_disabled(item_id):
+        if self._is_fixed(item_id):
+            # 前后置固定行：永远执行，不给勾选框。
+            check.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
+            check.setCheckState(Qt.Checked)
+            check.setToolTip("随运行自动执行，不可取消")
+        elif self._is_disabled(item_id):
             # 未启用项默认不勾选，但允许操作员手工勾选强制本次运行。
             check.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable
                            | Qt.ItemIsUserCheckable)
@@ -473,11 +517,20 @@ class MainWindow(QMainWindow):
         table.setItem(row, COL_DOMAIN,
                       QTableWidgetItem(str(spec.get("domain") or "")))
 
-        script = QTableWidgetItem(Path(str(spec.get("path") or "")).name)
-        script.setToolTip(str(spec.get("path") or ""))
+        if self._is_fixed(item_id):
+            script = QTableWidgetItem("（自动）")
+            script.setToolTip(str(spec.get("description") or ""))
+        else:
+            script = QTableWidgetItem(Path(str(spec.get("path") or "")).name)
+            script.setToolTip(str(spec.get("path") or ""))
         table.setItem(row, COL_SCRIPT, script)
 
-        if self._is_disabled(item_id):
+        if self._is_fixed(item_id):
+            status, detail = self.status.get(item_id, ("auto", ""))
+            if not detail:
+                detail = str(spec.get("description") or "")
+            self._paint_status(table, row, status, detail)
+        elif self._is_disabled(item_id):
             detail = self._disabled_reason(item_id)
             if spec.get("description"):
                 detail += "；" + str(spec["description"])
@@ -522,6 +575,8 @@ class MainWindow(QMainWindow):
         if title is None:
             return
         item_id = title.data(Qt.UserRole)
+        if self._is_fixed(item_id):
+            return
         if item.data(Qt.CheckStateRole) == Qt.Checked:
             self.checked.add(item_id)
         else:
@@ -539,8 +594,9 @@ class MainWindow(QMainWindow):
         if self._busy:
             return
         # 全选 = 所有页的所有脚本（未启用项按「手动启用」处理）；
-        # 全不选 = 全部清空。两个按钮都作用于所有 Tab 页。
-        self.checked = set(self.order) if checked else set()
+        # 全不选 = 全部清空。两个按钮都作用于所有 Tab 页；前后置固定行不在其中。
+        self.checked = ({i for i in self.order if not self._is_fixed(i)}
+                        if checked else set())
         self._render_table()
 
     def _is_allowed(self, item_id: str) -> bool:
@@ -554,8 +610,10 @@ class MainWindow(QMainWindow):
         """不在 items_allow 或在 disabled_items 里。
 
         列表**始终显示全部脚本**（分组也按目录动态生成）；本工位不支持的项
-        只是标为未启用，不再从列表里消失。
+        只是标为未启用，不再从列表里消失。前后置固定行不受 items_allow 影响。
         """
+        if self._is_fixed(item_id):
+            return False
         if not self._is_allowed(item_id):
             return True
         return any(fnmatch.fnmatch(str(item_id), str(pattern))
@@ -572,6 +630,8 @@ class MainWindow(QMainWindow):
     def _group_of(self, item_id: str) -> str:
         """分组名 = 测试脚本所在目录名（动态，不硬编码）。"""
         spec = self.specs.get(item_id) or {}
+        if spec.get("group"):
+            return str(spec["group"])
         path = Path(str(spec.get("path") or ""))
         return path.parent.name or "未分组"
 
@@ -623,7 +683,7 @@ class MainWindow(QMainWindow):
         if self._busy:
             return
         item_id = self._selected_id()
-        if not item_id or item_id not in self.order:
+        if not item_id or item_id not in self.order or self._is_fixed(item_id):
             return
         group = self._group_of(item_id)
         index = self.order.index(item_id)
@@ -631,7 +691,8 @@ class MainWindow(QMainWindow):
         if target < 0 or target >= len(self.order):
             return
         # 只在本分组内上下移动；跨目录换组请直接改脚本所在目录。
-        if self._group_of(self.order[target]) != group:
+        if (self._group_of(self.order[target]) != group
+                or self._is_fixed(self.order[target])):
             return
         self.order[index], self.order[target] = (self.order[target],
                                                  self.order[index])
@@ -664,6 +725,7 @@ class MainWindow(QMainWindow):
             return []
         return [item_id for item_id in self.order
                 if item_id in self.checked
+                and not self._is_fixed(item_id)
                 and self._group_of(item_id) == group]
 
     def _confirm_start(self, group: str, ids: List[str]) -> bool:
@@ -746,6 +808,9 @@ class MainWindow(QMainWindow):
         self.status = {}
         for item_id in ids:
             self.status[item_id] = ("pending", "")
+        for spec in LIFECYCLE_SPECS:
+            if spec["id"] in self.specs:
+                self.status[spec["id"]] = ("auto", "")
         self._render_table()
         self.progress.setMaximum(len(ids))
         self.progress.setValue(0)
@@ -806,6 +871,7 @@ class MainWindow(QMainWindow):
             }
         else:
             outcome = self.outcome or {}
+        self._apply_lifecycle_status(outcome)
         self._finalize(outcome)
         self.run_client = None
         self._set_busy(False)
@@ -941,13 +1007,52 @@ class MainWindow(QMainWindow):
                 f"结束：{STATUS_TEXT.get(status, status)}"
                 + (f"｜{detail}" if detail else "")
                 + f"（{event.get('duration_s')}s）")
+        elif kind == "run_pre_start":
+            self._set_status(LIFECYCLE_ACTIVATE, "running", "正在激活…")
+        elif kind == "run_pre_end":
+            self._lifecycle_end(LIFECYCLE_ACTIVATE, event)
+        elif kind == "run_post_start":
+            self._set_status(LIFECYCLE_ERASE, "running", "正在擦除…")
+        elif kind == "run_post_end":
+            self._lifecycle_end(LIFECYCLE_ERASE, event)
         elif kind == "run_end":
             self._run_end_seen = True
             self.outcome = dict(event)
+            self._apply_lifecycle_status(self.outcome)
         elif kind == "fatal":
             self._append_log("error", "运行器", str(event.get("message") or "致命错误"))
             if str(event.get("traceback") or ""):
                 self._append_log("error", "运行器", str(event["traceback"]))
+
+    def _lifecycle_end(self, item_id: str, event: dict) -> None:
+        ok = bool(event.get("ok"))
+        detail = str(event.get("detail") or "")
+        status = "pass" if ok else "fail"
+        self._set_status(item_id, status, detail)
+        self._append_log(
+            "ok" if ok else "error", item_id,
+            f"结束：{STATUS_TEXT.get(status, status)}"
+            + (f"｜{detail}" if detail else ""))
+
+    def _apply_lifecycle_status(self, outcome: dict) -> None:
+        """把 run_end 里的 pre/post 结果同步到两条固定行。"""
+        outcome = outcome or {}
+        pre = outcome.get("pre")
+        for key, item_id in (("pre", LIFECYCLE_ACTIVATE),
+                             ("post", LIFECYCLE_ERASE)):
+            if item_id not in self.specs:
+                continue
+            data = outcome.get(key)
+            if not isinstance(data, dict):
+                if key == "post" and isinstance(pre, dict) and not pre.get("ok"):
+                    detail = "跳过（前置激活失败）"
+                else:
+                    detail = "跳过（未启用或假运行）"
+                self._set_status(item_id, "skip", detail)
+            else:
+                self._set_status(
+                    item_id, "pass" if data.get("ok") else "fail",
+                    str(data.get("detail") or ""))
 
     def _set_fault_tab_text(self, text: str) -> None:
         index = self.tabs.indexOf(self.fault_page)
