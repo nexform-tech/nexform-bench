@@ -132,6 +132,41 @@ class SnapshotWorker(QThread):
                 False, f"读取失败：{exc.__class__.__name__}: {exc}", {})
 
 
+class LifecycleWorker(QThread):
+    """手动激活 / 擦除：跑配置里的 lifecycle 脚本，不经过测试运行器。"""
+
+    sig_line = pyqtSignal(str, str)          # level, text
+    sig_done = pyqtSignal(str, bool, str)    # which, ok, detail
+
+    def __init__(self, which: str, parent=None):
+        super().__init__(parent)
+        self.which = str(which)
+
+    def run(self) -> None:
+        try:
+            from ..lifecycle import build_hooks
+
+            pre, post = build_hooks()
+            hook = pre if self.which == "activate" else post
+            if hook is None:
+                self.sig_done.emit(
+                    self.which, False,
+                    "运行前后置未启用（lifecycle 或 NEXFORM_BENCH_SKIP_LIFECYCLE）")
+                return
+
+            def emit(event) -> None:
+                if isinstance(event, dict) and event.get("t") == "log":
+                    self.sig_line.emit(str(event.get("level") or "info"),
+                                       str(event.get("text") or ""))
+
+            result = hook(emit) or {}
+            self.sig_done.emit(self.which, bool(result.get("ok")),
+                               str(result.get("detail") or ""))
+        except Exception as exc:                 # noqa: BLE001
+            self.sig_done.emit(
+                self.which, False, f"{exc.__class__.__name__}: {exc}")
+
+
 class SerialLineEdit(QLineEdit):
     """机械臂编号输入框：获得焦点即全选，扫码时直接覆盖旧值。"""
 
@@ -175,6 +210,8 @@ class MainWindow(QMainWindow):
         self._maintenance_running = False
         self._maint_worker = None
         self._snapshot_worker = None
+        self._lifecycle_worker = None
+        self._lifecycle_running = False
         self._fault_axes: tuple = ()
         self._fault_notified = False
         #: 开始测试前统一确认一次环境（测试/自动化可置 False）。
@@ -226,6 +263,18 @@ class MainWindow(QMainWindow):
         self.lbl_run.setStyleSheet("color:#555;")
         self.lbl_run.setToolTip("运行目录按「日期 / 运行 id」归档，日志可定位到脚本。")
         top.addWidget(self.lbl_run)
+        self.btn_activate = QPushButton("激活")
+        self.btn_activate.setToolTip(
+            "手动连接 STM32 读取授权；未激活时领取凭据并写入（0x3F）")
+        self.btn_activate.clicked.connect(
+            lambda: self._on_lifecycle("activate"))
+        top.addWidget(self.btn_activate)
+        self.btn_erase = QPushButton("擦除")
+        self.btn_erase.setStyleSheet("color:#a15c00;font-weight:bold;")
+        self.btn_erase.setToolTip(
+            "失能后进 DFU 擦除授权扇区 6；擦除后必须重新激活才能再使能")
+        self.btn_erase.clicked.connect(lambda: self._on_lifecycle("erase"))
+        top.addWidget(self.btn_erase)
         self.btn_clear_faults = QPushButton("清除错误")
         self.btn_clear_faults.setToolTip(
             "连接 STM32 执行 clear_faults（测试运行中不可用）")
@@ -901,26 +950,34 @@ class MainWindow(QMainWindow):
         演示/离线验证连测试都开不了。所以「开始/刷新/排序」与「维护」分开判。
         """
         ui_idle = (not self._busy and not self._maintenance_running
+                   and not self._lifecycle_running
                    and not self._closing and not self._starting)
         hw_idle = ui_idle and not bool(getattr(self.cfg, "fake", False))
         for widget in (self.btn_start, self.btn_refresh, self.btn_all,
                        self.btn_none, self.btn_up, self.btn_down,
                        self.serial_edit):
             widget.setEnabled(ui_idle)
-        for widget in (self.btn_clear_faults, self.btn_reset_faults):
+        for widget in (self.btn_clear_faults, self.btn_reset_faults,
+                       self.btn_activate, self.btn_erase):
             widget.setEnabled(hw_idle)
         self.fault_page.set_controls(can_maintain=hw_idle,
                                      can_snapshot=hw_idle)
         self.btn_stop.setEnabled(self._busy)
-        self.item_tabs.setEnabled(not self._busy)
+        self.item_tabs.setEnabled(not (self._busy or self._lifecycle_running))
         if bool(getattr(self.cfg, "fake", False)):
             self.btn_clear_faults.setToolTip("fake 模式不接触硬件，维护按钮不可用")
             self.btn_reset_faults.setToolTip("fake 模式不接触硬件，维护按钮不可用")
+            self.btn_activate.setToolTip("fake 模式不接触硬件，不能激活")
+            self.btn_erase.setToolTip("fake 模式不接触硬件，不能擦除")
         else:
             self.btn_clear_faults.setToolTip(
                 "连接 STM32 执行 clear_faults（测试运行中不可用）")
             self.btn_reset_faults.setToolTip(
                 "连接 STM32 执行 reset，清除急停锁存（不会自动使能；测试运行中不可用）")
+            self.btn_activate.setToolTip(
+                "手动连接 STM32 读取授权；未激活时领取凭据并写入（0x3F）")
+            self.btn_erase.setToolTip(
+                "失能后进 DFU 擦除授权扇区 6；擦除后必须重新激活才能再使能")
 
     # ── 维护动作：清除错误 / 复位 ───────────────────────────────────────────
     def _on_maintenance(self, action: str) -> None:
@@ -942,6 +999,62 @@ class MainWindow(QMainWindow):
         self._append_log("ok" if ok else "error", "维护", str(text))
         self._maintenance_running = False
         self._maint_worker = None
+        self._apply_button_state()
+
+    # ── 手动激活 / 擦除 ─────────────────────────────────────────────────────
+    def _on_lifecycle(self, which: str) -> None:
+        if (self._busy or self._maintenance_running or self._lifecycle_running
+                or self._closing or self._starting
+                or bool(getattr(self.cfg, "fake", False))):
+            return
+        from ..lifecycle import build_hooks
+
+        pre, post = build_hooks()
+        hook = pre if which == "activate" else post
+        if hook is None:
+            QMessageBox.warning(
+                self, "未配置",
+                "运行前后置未启用（config/hardware.yaml 的 lifecycle，"
+                "或 NEXFORM_BENCH_SKIP_LIFECYCLE 已设置）。")
+            return
+        item_id = (LIFECYCLE_ACTIVATE if which == "activate"
+                   else LIFECYCLE_ERASE)
+        if which == "activate":
+            title = "激活授权"
+            text = ("将连接 STM32 读取授权；未激活时领取凭据并写入"
+                    "（云端会提交 production.yaml 里的联系人信息）。\n确认继续？")
+        else:
+            title = "擦除授权"
+            text = ("将先失能整臂（可能下垂），然后进 DFU 擦除授权扇区 6。\n"
+                    "擦除后设备回到未激活，必须重新激活才能再使能。确认继续？")
+        answer = QMessageBox.question(
+            self, title, text, QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+        if answer != QMessageBox.Yes:
+            self._append_log("info", item_id, "操作员取消。")
+            return
+        self._lifecycle_running = True
+        self._set_status(item_id, "running",
+                         "手动激活中…" if which == "activate" else "手动擦除中…")
+        self._append_log("info", item_id, f"手动{title}：开始")
+        self._apply_button_state()
+        worker = LifecycleWorker(which, self)
+        self._lifecycle_worker = worker
+        worker.sig_line.connect(
+            lambda level, text, i=item_id: self._append_log(level, i, text))
+        worker.sig_done.connect(self._on_lifecycle_done)
+        worker.finished.connect(worker.deleteLater)
+        worker.start()
+
+    def _on_lifecycle_done(self, which: str, ok: bool, detail: str) -> None:
+        item_id = (LIFECYCLE_ACTIVATE if which == "activate"
+                   else LIFECYCLE_ERASE)
+        self._lifecycle_running = False
+        self._lifecycle_worker = None
+        self._set_status(item_id, "pass" if ok else "fail", detail)
+        self._append_log(
+            "ok" if ok else "error", item_id,
+            f"结束：{STATUS_TEXT['pass' if ok else 'fail']}"
+            + (f"｜{detail}" if detail else ""))
         self._apply_button_state()
 
     def _on_snapshot(self) -> None:
@@ -1238,6 +1351,12 @@ class MainWindow(QMainWindow):
 
     # ── 关闭 ────────────────────────────────────────────────────────────────
     def closeEvent(self, event) -> None:
+        if self._lifecycle_running:
+            QMessageBox.warning(
+                self, "操作进行中",
+                "激活/擦除尚未完成，请等待结束后再关闭窗口。")
+            event.ignore()
+            return
         if self._busy:
             answer = QMessageBox.question(
                 self, "测试进行中",

@@ -217,6 +217,8 @@ def run(ctx):
     if not tool:
         return ctx.skip("未配置 identify.tool")
     tool_path = Path(tool).expanduser()
+    if not tool_path.is_absolute():
+        tool_path = Path(hw.ROOT) / tool_path
     if not tool_path.is_file() or not os.access(tool_path, os.X_OK):
         return ctx.fail(f"辨识工具不可执行：{tool_path}")
     if ctx.run_dir is None:
@@ -225,6 +227,22 @@ def run(ctx):
     out_dir = Path(ctx.run_dir) / "identify"
     out_dir.mkdir(parents=True, exist_ok=True)
     port = str(hw.section("arm").get("port") or "").strip()
+
+    # 0. 辨识工具要求空载：先把固件 payload 置 0。
+    #    固件里可能还留着上一次测试/产线的非零 payload；工具会直接
+    #    报 "payload mass is non-zero; identification assumes an empty arm"。
+    #    这里不走 end_effector 配置（那会把工具需要的空载又写回去）。
+    with hw.arm_session(ctx, enable=False, apply_ee_payload=False) as arm:
+        ctx.info("辨识要求空载：把固件 payload 置 0（m=0, com=0）")
+        arm.set_payload(0.0, (0.0, 0.0, 0.0))
+        try:
+            mass = float(arm.get_ff_scalar(4, 0).value)
+            ctx.info(f"payload mass 读回：{mass:g} kg")
+            if abs(mass) > 1e-9:
+                return ctx.fail(f"payload 未清零（读回 {mass:g} kg）")
+        except Exception as exc:                 # noqa: BLE001
+            ctx.warn(f"payload 读回失败（继续，工具会自己判）：{exc}")
+    ctx.sleep(0.3)
 
     # 1. 采集 + 求解
     args = [str(tool_path), "--go", "--cycles",
@@ -236,6 +254,18 @@ def run(ctx):
         args.append("--home-first")
     if port:
         args += ["--port", port]
+    # 工具随测试项放在同一目录：显式传 examples/，不依赖构建时的绝对路径。
+    # ⚠ `--fixed-model` 与 `--full-inertia` 互斥：全 96 参数辨识只传 SN 模板，
+    #   固定惯性（只解摩擦）才传 --fixed-model。
+    coeffs = tool_path.parent / "examples" / "fourier_coeffs_default.txt"
+    sn_template = tool_path.parent / "examples" / "SN.yaml"
+    if coeffs.is_file():
+        args += ["--coeffs", str(coeffs)]
+    if sn_template.is_file():
+        if ctx.criteria("full_inertia", True):
+            args += ["--sn-template", str(sn_template)]
+        else:
+            args += ["--fixed-model", str(sn_template)]
 
     code = _run_tool(ctx, tool_path, args,
                      float(ctx.criteria("timeout_s", 900)), "辨识")

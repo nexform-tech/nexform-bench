@@ -248,6 +248,7 @@ class Arm:
         self._staging_jm = None
         self._staged_mask = 0
         self._ff_vec = {}
+        self.payload = None
         self.zero_g_active_flag = False
 
     @property
@@ -258,6 +259,9 @@ class Arm:
         if len(values) != 7:
             raise ValueError("需 7 值")
         self._ff_vec[int(item)] = [float(v) for v in values]
+
+    def set_payload(self, mass, com=(0.0, 0.0, 0.0)):
+        self.payload = (float(mass), tuple(float(v) for v in com))
 
     def get_ff_vec(self, item, timeout=1.0):
         return Msg(list(self._ff_vec.get(int(item), [0.0] * 7)))

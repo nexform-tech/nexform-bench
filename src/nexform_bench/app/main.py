@@ -109,6 +109,15 @@ def _sdk_report(cfg) -> bool:
                 print(f"  - arm.port: 自动探测失败：{exc}")
     except Exception as exc:                     # noqa: BLE001
         print(f"  - arm.port: ✗ {exc}")
+    try:
+        ee = hw.section("end_effector")
+        mass = ee.get("mass_kg")
+        if mass is None or str(mass).strip() == "":
+            print("  - 末端负载：未配置（保持固件当前 payload）")
+        else:
+            print(f"  - 末端负载：mass_kg={mass}，com_m={ee.get('com_m')}")
+    except Exception as exc:                     # noqa: BLE001
+        print(f"  - 末端负载：✗ {exc}")
     return ok
 
 

@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import importlib
+import math
 import os
 import sys
 import threading
@@ -287,7 +288,7 @@ class _ArmStateSampler(threading.Thread):
 
 
 @contextmanager
-def arm_session(ctx, *, enable: bool = True):
+def arm_session(ctx, *, enable: bool = True, apply_ee_payload: bool = True):
     cfg = section("arm")
     litearm = _import("litearm", "litearm-python")
     ctx.info(f"SDK litearm: {Path(str(litearm.__file__)).parent}")
@@ -323,6 +324,8 @@ def arm_session(ctx, *, enable: bool = True):
 
     ctx.on_safety_stop(on_stop)
     try:
+        if apply_ee_payload:
+            apply_payload(arm, ctx)
         if enable:
             arm.enable()
         yield arm
@@ -341,6 +344,40 @@ def arm_session(ctx, *, enable: bool = True):
                 emit_event("arm_state", online=False, port=resolved)
             except Exception:                    # noqa: BLE001
                 pass
+
+
+def apply_payload(arm, ctx) -> None:
+    """把末端质量/质心写进固件（0x28 item 4/5）。
+
+    `end_effector.mass_kg` 为空/None = 不写，保持固件当前 payload；
+    显式填 0 表示写入零负载。`com_m` 在法兰坐标系，单位 m。
+
+    固件会把 mass 静默钳到 [0, 20]、com 逐轴钳到 [-1, 1]；这里先严格校验，
+    避免"配置写错了但 ACK 成功、实际被钳制"。
+    """
+    cfg = section("end_effector")
+    raw_mass = cfg.get("mass_kg")
+    if raw_mass is None or str(raw_mass).strip() == "":
+        return
+    try:
+        mass = float(raw_mass)
+    except (TypeError, ValueError):
+        raise RuntimeError(f"end_effector.mass_kg 不是数值：{raw_mass!r}") from None
+    raw_com = cfg.get("com_m")
+    if raw_com in (None, ""):
+        raw_com = [0.0, 0.0, 0.0]
+    if not isinstance(raw_com, (list, tuple)) or len(raw_com) != 3:
+        raise RuntimeError("end_effector.com_m 需要 3 个数（法兰坐标系，单位 m）")
+    try:
+        com = [float(v) for v in raw_com]
+    except (TypeError, ValueError):
+        raise RuntimeError(f"end_effector.com_m 不是数值：{raw_com!r}") from None
+    if not math.isfinite(mass) or not 0.0 <= mass <= 20.0:
+        raise RuntimeError("end_effector.mass_kg 需在 [0, 20] kg")
+    if any(not math.isfinite(v) or not -1.0 <= v <= 1.0 for v in com):
+        raise RuntimeError("end_effector.com_m 每轴需在 [-1, 1] m")
+    ctx.info(f"末端负载：m={mass:g} kg，com=({com[0]:g}, {com[1]:g}, {com[2]:g}) m")
+    arm.set_payload(mass, tuple(com))
 
 
 def move_near(ctx, arm, target, *, speed: float = 0.2,
