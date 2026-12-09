@@ -31,8 +31,17 @@ def test_main_window_lists_demo_items(qt_app):
     assert sum(table.rowCount() for table in window.item_tables.values()) == len(
         window.order)
     assert window._row_of("arm.pretest") >= 0
-    # 所有 Tab 页里，默认可用的项都勾选。
-    enabled = {i for i in window.order if not window._is_disabled(i)}
+    # 前后置固定行：第一行激活、最后一行擦除，不在可勾选集合里。
+    assert window.order[0] == "arm.lifecycle_activate"
+    assert window.order[-1] == "arm.lifecycle_erase"
+    assert window.specs["arm.lifecycle_activate"]["fixed"] is True
+    assert window.specs["arm.lifecycle_erase"]["fixed"] is True
+    assert "arm.lifecycle_activate" not in window.checked
+    assert "arm.lifecycle_erase" not in window.checked
+    # 所有 Tab 页里，默认可用的项都勾选（固定行除外）。
+    enabled = {i for i in window.order
+               if not window._is_disabled(i)
+               and not window.specs[i].get("fixed")}
     assert window.checked == enabled
 
 
@@ -102,6 +111,43 @@ def test_disabled_items_are_unchecked_but_can_be_manually_enabled(qt_app):
     row = window._row_of("arm.aging")
     assert table.item(row, 0).checkState() == Qt.Unchecked
     assert table.item(row, 4).text() == "未启用"
+
+
+def test_lifecycle_rows_are_fixed_and_update_status(qt_app):
+    cfg = load_config()
+    cfg.items_allow = []
+    window = MainWindow(cfg, _session(), None)
+
+    for item_id in ("arm.lifecycle_activate", "arm.lifecycle_erase"):
+        row = window._row_of(item_id)
+        assert row >= 0
+        check = _table(window, item_id).item(row, 0)
+        assert not (check.flags() & Qt.ItemIsUserCheckable)
+        assert check.checkState() == Qt.Checked
+        assert item_id not in window.checked
+        assert item_id not in window._start_ids()
+        assert "自动" in _table(window, item_id).item(row, 3).text()
+
+    # 不可通过上移/下移挪动固定行。
+    first = window.order[0]
+    window.item_tabs.setCurrentWidget(_table(window, first))
+    _table(window, first).selectRow(window._row_of(first))
+    window._move_selected(1)
+    assert window.order[0] == first
+
+    # run_pre/run_post 事件实时改固定行状态。
+    window._on_event({"t": "run_pre_start"})
+    assert window.status["arm.lifecycle_activate"][0] == "running"
+    window._on_event({"t": "run_pre_end", "ok": True, "detail": "已激活"})
+    assert window.status["arm.lifecycle_activate"] == ("pass", "已激活")
+    window._on_event({"t": "run_post_end", "ok": False, "detail": "DFU 失败"})
+    assert window.status["arm.lifecycle_erase"] == ("fail", "DFU 失败")
+
+    # run_end 里的 pre/post 兜底同步；缺失时标跳过。
+    window._on_event({"t": "run_end", "pre": {"ok": True, "detail": "ok"},
+                      "post": None})
+    assert window.status["arm.lifecycle_activate"][0] == "pass"
+    assert window.status["arm.lifecycle_erase"][0] == "skip"
 
 
 def test_description_is_shown_when_idle(qt_app):
@@ -176,13 +222,19 @@ def test_start_runs_only_the_current_tab(qt_app):
     groups = window._grouped_ids()
 
     # 所有页里默认可用的项都勾选；运行列表只包含当前页里的可用项。
-    enabled = {i for i in window.order if not window._is_disabled(i)}
+    enabled = {i for i in window.order
+               if not window._is_disabled(i)
+               and not window.specs[i].get("fixed")}
     assert window.checked == enabled
 
     for group in groups:
         window.item_tabs.setCurrentWidget(window.item_tables[group])
-        expected = {i for i in groups[group] if not window._is_disabled(i)}
+        expected = {i for i in groups[group]
+                    if not window._is_disabled(i)
+                    and not window.specs[i].get("fixed")}
         assert set(window._start_ids()) == expected
+        assert not ({"arm.lifecycle_activate",
+                     "arm.lifecycle_erase"} & set(window._start_ids()))
 
 
 def test_groups_are_tabs_named_after_script_directories(qt_app):
