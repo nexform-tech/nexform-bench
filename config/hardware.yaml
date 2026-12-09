@@ -14,7 +14,8 @@ sdk_paths:
 
 identify:
   # 96 参数动力学辨识工具（外部可执行）。空 = 跳过该项。
-  tool: "/home/llx/litearm-identify-linux-x64/10_identify"
+  # 相对路径相对数据根；工具与 examples/ 一起放在 items/arm/ 下。
+  tool: "items/arm/10_identify"
 
 lifecycle:
   # 每次真实运行的前后置（--fake / --dry-run 不执行）：
@@ -45,6 +46,13 @@ lifecycle:
     dfu_timeout_s: 60
     # 收尾时臂通常还保持使能；擦除前必须失能，接受下垂才设为 true。
     disable_if_enabled: true
+
+end_effector:
+  # 末端工具（夹爪/夹具/相机）的质量与质心，写进固件 0x28 item 4/5。
+  # mass_kg 为空 = 不写，保持固件当前 payload；显式填 0 = 写零负载。
+  mass_kg: null
+  # 质心在法兰坐标系，单位 m；固件逐轴钳 [-1, 1]，这里先严格校验。
+  com_m: [0.0, 0.0, 0.0]
 
 arm:
   # 空 = 自动探测 STM32 CDC（1d50:606f）；不再绑定 by-id。

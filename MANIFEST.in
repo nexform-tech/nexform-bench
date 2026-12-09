@@ -3,7 +3,8 @@ include README.zh-CN.md
 include pyproject.toml
 
 recursive-include config *.yaml *.example
-recursive-include items *.py
+recursive-include items *.py *.txt *.yaml
+include items/arm/10_identify
 recursive-include tools *.py *.md
 recursive-include assets *.csv *.xml *.json
 recursive-include docs *.md

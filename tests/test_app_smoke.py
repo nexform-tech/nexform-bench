@@ -253,6 +253,78 @@ def test_groups_are_tabs_named_after_script_directories(qt_app):
         assert window.item_tables[group].rowCount() == len(ids)
 
 
+def test_lifecycle_buttons_disabled_in_fake_mode(qt_app):
+    cfg = load_config()
+    cfg.items_allow = []
+    cfg.fake = True
+    window = MainWindow(cfg, _session(), None, fake=True)
+    assert not window.btn_activate.isEnabled()
+    assert not window.btn_erase.isEnabled()
+
+
+def test_lifecycle_buttons_gray_out_when_busy(qt_app):
+    cfg = load_config()
+    cfg.items_allow = []
+    cfg.fake = False
+    window = MainWindow(cfg, _session(), None)
+    assert window.btn_activate.isEnabled()
+    assert window.btn_erase.isEnabled()
+    window._set_busy(True)
+    assert not window.btn_activate.isEnabled()
+    assert not window.btn_erase.isEnabled()
+    window._set_busy(False)
+    assert window.btn_activate.isEnabled()
+    assert window.btn_erase.isEnabled()
+
+
+def test_lifecycle_button_cancel_does_not_start(qt_app, monkeypatch):
+    import nexform_bench.lifecycle as lifecycle
+
+    monkeypatch.setattr(
+        lifecycle, "build_hooks",
+        lambda **kw: ((lambda emit: {"ok": True}), ) * 2)
+    monkeypatch.setattr(
+        QMessageBox, "question",
+        staticmethod(lambda *_a, **_k: QMessageBox.No))
+
+    cfg = load_config()
+    cfg.items_allow = []
+    cfg.fake = False
+    window = MainWindow(cfg, _session(), None)
+    window._on_lifecycle("erase")
+    assert window._lifecycle_running is False
+    assert window._lifecycle_worker is None
+
+
+def test_lifecycle_worker_updates_fixed_row(qt_app, monkeypatch):
+    import nexform_bench.lifecycle as lifecycle
+
+    def hook(emit):
+        emit({"t": "log", "level": "info", "text": "stub line"})
+        return {"ok": True, "detail": "stub ok"}
+
+    monkeypatch.setattr(lifecycle, "build_hooks", lambda **kw: (hook, hook))
+    monkeypatch.setattr(
+        QMessageBox, "question",
+        staticmethod(lambda *_a, **_k: QMessageBox.Yes))
+
+    cfg = load_config()
+    cfg.items_allow = []
+    cfg.fake = False
+    window = MainWindow(cfg, _session(), None)
+    window._on_lifecycle("activate")
+    worker = window._lifecycle_worker
+    assert worker is not None
+    assert worker.wait(5000)
+    for _ in range(50):
+        qt_app.processEvents()
+        if not window._lifecycle_running:
+            break
+    assert window._lifecycle_running is False
+    assert window._lifecycle_worker is None
+    assert window.status["arm.lifecycle_activate"] == ("pass", "stub ok")
+
+
 def test_maintenance_buttons_gray_out_when_busy(qt_app):
     cfg = load_config()
     cfg.items_allow = []

@@ -41,7 +41,7 @@ Expected: all tests pass and `--check` exits 0.
 ## 3. Configuration
 
 - `config/bench.yaml`: title, station, model, server, upload retry, local mock.
-- `config/hardware.yaml`: SDK paths, serial port, poses, motion amplitudes, IMU, the dynamics-identification tool, and the run lifecycle (activation / license-erase) scripts.
+- `config/hardware.yaml`: SDK paths, serial port, poses, motion amplitudes, IMU, the dynamics-identification tool, the run lifecycle (activation / license-erase) scripts, and the end-effector mass/COM.
 - `config/criteria.yaml`: field criterion overrides.
 
 `litearm-python` is vendored under `sdk/`; `sdk_paths` points there and `--check`

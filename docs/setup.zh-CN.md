@@ -40,7 +40,7 @@ PYTHONPATH=src python -m nexform_bench --check
 ## 3. 配置
 
 - `config/bench.yaml`：标题、台架号、型号、服务端、上传重试、占位服务、本工位禁用项（`disabled_items`，glob）。
-- `config/hardware.yaml`：SDK 路径、串口、位姿、动作幅度、IMU、动力学辨识工具、运行前后置（激活/擦除授权）脚本。
+- `config/hardware.yaml`：SDK 路径、串口、位姿、动作幅度、IMU、动力学辨识工具、运行前后置（激活/擦除授权）脚本、末端质量与质心。
 - `config/criteria.yaml`：现场判据覆盖。
 
 `litearm-python` 已内置在 `sdk/`，`sdk_paths` 指向那里，`--check` 会断言实际导入的
