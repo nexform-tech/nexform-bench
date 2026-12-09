@@ -29,21 +29,21 @@ The direction-check script was ported as an arm item:
 | --- | --- | --- | --- |
 | `04_方向检查.py` | `items/arm/040_direction.py`（自包含） | ✅ | Encoder criteria plus optional WT9011DCL IMU axis check; built-in mount, `imu_calibrate` re-runs calibration |
 
-The activation, erase, flash, automatic zeroing and identification scripts are
-**not** part of this bench; it is a test host only.
+Flashing and automatic zeroing are **not** part of this bench. Activation and
+license erase are run lifecycle hooks: `tools/activation/activate.py` writes
+`0x3F` before the first item, and `erase_license.py` enters DFU to erase
+sector 6 after the last item (also on stop/e-stop).
 
-## Pretest / motor / end effector (not ported yet)
+## Pretest / motor (not ported yet)
 
 | Source script | Depends on | Status |
 | --- | --- | --- |
 | `前置测试.py` | Raw USB-CAN, **STM32 unplugged**; CAN stability / zero (0xFE+0xAA) / parameter write-back | Pending |
 | `电机测试.py` | Raw USB-CAN; identity gate / parameter sync / screening | Pending |
 | `电机标ID.py` | Raw USB-CAN; write MST_ID/ESC_ID + save flash + read-back | Pending (flash write is irreversible) |
-| `末端测试.py` | Raw USB-CAN; detect gripper/hand, SN, cycles | Partial: cycle items exist; detection/SN pending |
 
-These depend on `litegrip.can` raw registers and flash writes, and need the STM32
-unplugged (pretest/motor) or an end effector attached. This bench currently has the
-full arm only, so the full-arm nine are delivered first.
+These depend on raw USB-CAN and flash writes, and need the STM32 unplugged. This
+bench tests the full arm only, so they are out of scope.
 
 ## Deliberate differences
 

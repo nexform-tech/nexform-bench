@@ -6,17 +6,45 @@
 # 空列表 = 该项所需配置缺失，测试项会「跳过」而不是猜一个值去动设备。
 
 # SDK 源码目录（优先级高于环境里已装的同名包）。
-# 三个 SDK 已随仓内置在 sdk/ 下，源码运行与独立二进制用同一份代码。
+# `litearm-python` 已随仓内置在 sdk/ 下，源码运行与独立二进制用同一份代码。
 # 相对路径相对数据根（源码 = 仓库根，冻结 = PyInstaller 的 _MEIPASS）。
 # 导入后还会断言 __file__ 确实落在这些目录里；留空 = 用环境里装的。
 sdk_paths:
   - "sdk/litearm-python/src"
-  - "sdk/litegrip-python/src"
-  - "sdk/linkerbot-python-sdk/src"
 
 identify:
   # 96 参数动力学辨识工具（外部可执行）。空 = 跳过该项。
   tool: "/home/llx/litearm-identify-linux-x64/10_identify"
+
+lifecycle:
+  # 每次真实运行的前后置（--fake / --dry-run 不执行）：
+  #   开跑前激活（0x3F）→ 跑测试项 → 收尾擦除授权（DFU 擦 sector 6）。
+  # 脚本在 tools/activation/，参考旧产线上位机的两个 CLI。
+  activation:
+    enabled: true
+    script: "tools/activation/activate.py"
+    # 旧产线上位机仓库根（提供 litearm_hw.hw.activation / production_config）。
+    host: "/home/llx/litearm-production-host"
+    # 空 = 云端激活服务（production.yaml，会提交联系人信息）；
+    # 填本地 lic.json 则完全离线。
+    license_file: ""
+    # 空 = <host>/production.yaml
+    config: ""
+    # 空 = 直接执行脚本（靠 shebang）；也可指定 python 解释器。
+    python: ""
+    timeout_s: 180
+    # 臂处于使能时是否允许脚本先失能（有重力负载会下垂）。
+    disable_if_enabled: false
+  erase:
+    enabled: true
+    script: "tools/activation/erase_license.py"
+    host: "/home/llx/litearm-production-host"
+    python: ""
+    timeout_s: 240
+    # 传给脚本的 DFU 等待时间（进入 0483:df11 / 擦后重枚举）。
+    dfu_timeout_s: 60
+    # 收尾时臂通常还保持使能；擦除前必须失能，接受下垂才设为 true。
+    disable_if_enabled: true
 
 arm:
   # 空 = 自动探测 STM32 CDC（1d50:606f）；不再绑定 by-id。
@@ -50,26 +78,3 @@ imu:
   cal_file: "var/imu_mount.json"
   # 标定姿态（7 轴角度，单位度）。只在 --set imu_calibrate=true 时使用。
   cal_q_deg: "0,15,15,-15,15,10,15"
-
-gripper:
-  channel: "can0"
-  can_id: 8
-  # 标定文件路径；空 = 用 SDK 默认查找，找不到就拒绝动作。
-  calibration: ""
-  test_stroke_mm: 85.452
-  speed_mm_s: 40
-  cycles: 5
-
-hand:
-  driver: "l6"            # l6 | o6
-  side: "left"
-  interface: "can0"
-  fist_pose: [0, 0, 0, 0, 0, 0]
-  open_pose: [100, 50, 100, 100, 100, 100]
-  move_s: 1.5
-  thumb_delay_s: 0.5
-  cycles: 5
-
-end_effector:
-  # 本工位装的是哪种末端：gripper | hand（决定收尾项动作）
-  kind: "gripper"

@@ -17,12 +17,13 @@ This repository is a clean rewrite of [`litearm-production-host`](https://github
 - **Fault monitor**: during a stress run the item side samples arm state and streams it to the **Fault** tab (axis, reason, action); the tab opens automatically on a new fault and keeps the last snapshot after the run ends.
 - **Direction check with IMU**: `arm.direction` keeps the encoder criteria and can verify the real rotation axis with a WitMotion WT9011DCL end-effector IMU; install calibration is built in and can be re-run per fixture.
 - **Dynamics identification**: `arm.identify` runs the external `10_identify` (path under `identify.tool` in `config/hardware.yaml`) before the zero-g item, stores the 96-parameter result under the run's `identify/` directory, writes it into the firmware RAM, then persists it with `save_params()` (0x25); `identify/SN_*.yaml` is also queued as a **separate upload record** (`schema=nexform.bench.identify.v1`, raw = gzip of the YAML); the identified parameters are additionally emitted as an `identify_params` event in `events.jsonl` and uploaded with the run log.
+- **Run lifecycle (activate / erase license)**: before the first item every real run calls `tools/activation/activate.py` (read `0x2F` → obtain a credential → write `0x3F` → read back); after the last item (also on stop/e-stop) it calls `erase_license.py` (`0x15` into DFU → erase sector 6 → reset → reconnect and check `state == 0`). Configure the scripts and the production-host checkout in `config/hardware.yaml` under `lifecycle`; `--fake` / `--dry-run` skip both. The erase step disables the arm first, so it can sag.
 - **Run history**: filter the local ledger by date, item, script fragment and result; jump to the run directory.
 - **Upload**: written locally first; `var/outbox/pending/` is retried every 30 s, deleted on success, 4xx goes to `failed/`, network errors wait for the next pass.
 - **Deployment check**: `--check` validates item manifests, SDK origins and writable directories.
 
-Test-item skeletons cover the arm, gripper and dexterous hand. The hardware layer uses only
-`litearm-python`, `litegrip-python` and the LinkerHand SDK.
+This bench tests the arm only. The hardware layer uses exactly one SDK:
+`litearm-python`.
 
 ## Install
 
@@ -68,9 +69,9 @@ with glibc, X11 and the usual udev/CAN permissions is still required.
 
 Merging Conventional Commits to `main` triggers semantic-release (tag + GitHub
 Release). A `package` job builds the sdist and wheel, and a `binary` job builds a
-**self-contained Linux executable** (Python, Qt, SDKs and items bundled). Each binary build pulls the latest `litearm-python` and
-`litegrip-python` from GitHub; the hand SDK stays pinned. PRs build the package
-and the binary too, so broken packaging is caught before a tag exists. This is an internal product and is
+**self-contained Linux executable** (Python, Qt, SDK and items bundled). Each binary build pulls the latest `litearm-python`
+from GitHub. PRs build the package and the binary too, so broken packaging is
+caught before a tag exists. This is an internal product and is
 **not published to PyPI**. See [Release and packaging](docs/release.md).
 
 ## Adding a test item
@@ -134,11 +135,10 @@ logs/
 
 ## Known gaps
 
-- **Real-hardware verification (2026-11-30)**: the seven arm items pass on the real arm (`Litearm1.12.3-7J`); end-effector items are unverified because this station has no such hardware (disabled by default via `disabled_items`).
+- **Real-hardware verification (2026-11-30)**: the seven arm items pass on the real arm (`Litearm1.12.3-7J`).
 - **IMU**: the IMU direction check is covered offline and with the fake SDK, but has not been run on hardware yet.
 - **Standalone binary**: built and smoke-tested (`--check`, frozen listing/child) in CI, but not yet exercised against a real arm.
-- **Motor identity / parameter comparison**: `litegrip.can` `read_param` can cover it; `save_params` writes flash and is irreversible, so it is not automated.
-- **Criterion calibration**: `arm.repeat` `max_range_rad` and gripper `min_stroke_mm` are placeholders until measured on the real machine.
+- **Criterion calibration**: `arm.repeat` `max_range_rad` is a placeholder until measured on the real machine.
 - **Upload granularity**: one record per run; per-item records require registering a `testItem` on the server first.
 
 ## Documentation

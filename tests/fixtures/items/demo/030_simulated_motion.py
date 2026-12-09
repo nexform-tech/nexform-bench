@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """示例测试项：运动 + 安全回调。
 
-真实测试项在这里换成 litearm-python / litegrip-python / 灵巧手 SDK 的调用。
+真实测试项在这里换成 litearm-python 的调用。
 要点：
 
 - `ctx.on_safety_stop`：操作员按急停/停止时，框架在控制线程**立即**调用，

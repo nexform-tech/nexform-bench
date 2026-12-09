@@ -20,7 +20,7 @@ ENV_ROOT = "NEXFORM_BENCH_ROOT"
 ENV_DATA = "NEXFORM_BENCH_DATA"
 
 #: 随包内置的 SDK 目录名（`sdk/<name>/src`）。
-SDK_PACKAGES = ("litearm-python", "litegrip-python", "linkerbot-python-sdk")
+SDK_PACKAGES = ("litearm-python",)
 
 
 def is_frozen() -> bool:

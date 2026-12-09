@@ -84,23 +84,13 @@ def _sdk_report(cfg) -> bool:
     print("  sdk_paths：" + (", ".join(str(p) for p in paths)
                              or "（空 = 用环境里装的）"))
     ok = True
-    for module_name, label in (("litearm", "litearm"),
-                               ("litegrip", "litegrip"),
-                               ("litegrip.can", "litegrip.can")):
-        try:
-            # import_module 不会展开 __all__；`fromlist=["*"]` 会触发 litegrip
-            # 的 zenoh 可选导出，导致没装 zenoh 的机器自检失败。
-            module = importlib.import_module(module_name)
-            hw.verify_origin(module, label)
-            print(f"  - {label}: {module.__file__}")
-        except Exception as exc:                 # noqa: BLE001
-            ok = False
-            print(f"  - {label}: ✗ {exc}")
     try:
-        print(f"  - linkerbot: {hw._hand_root()}")
+        module = importlib.import_module("litearm")
+        hw.verify_origin(module, "litearm")
+        print(f"  - litearm: {module.__file__}")
     except Exception as exc:                     # noqa: BLE001
         ok = False
-        print(f"  - linkerbot: ✗ {exc}")
+        print(f"  - litearm: ✗ {exc}")
     try:
         configured = str(hw.section("arm").get("port") or "").strip()
         if configured:
@@ -119,6 +109,41 @@ def _sdk_report(cfg) -> bool:
                 print(f"  - arm.port: 自动探测失败：{exc}")
     except Exception as exc:                     # noqa: BLE001
         print(f"  - arm.port: ✗ {exc}")
+    return ok
+
+
+def _lifecycle_report() -> bool:
+    """检查运行前后置（激活 / 擦除授权）的脚本与仓库路径。"""
+    try:
+        from ..lifecycle import load_config as load_lifecycle, resolve_path
+    except Exception as exc:                     # noqa: BLE001
+        print(f"运行前后置：无法加载 lifecycle 模块：{exc}")
+        return False
+    data = load_lifecycle()
+    lifecycle = data.get("lifecycle") if isinstance(data, dict) else None
+    print("运行前后置：")
+    if not isinstance(lifecycle, dict):
+        print("  - 未配置（真实运行不做激活/擦除）")
+        return True
+    ok = True
+    for key, label in (("activation", "激活"), ("erase", "擦除授权")):
+        section = lifecycle.get(key)
+        if not isinstance(section, dict) or not section.get("enabled", False):
+            print(f"  - {label}：未启用")
+            continue
+        raw_script = str(section.get("script") or "").strip()
+        script = resolve_path(raw_script)
+        script_ok = bool(raw_script) and script.is_file()
+        line = f"  - {label}：{script or '(未配置)'}"
+        line += f"（{'存在' if script_ok else '不存在'}）"
+        raw_host = str(section.get("host") or "").strip()
+        host_ok = True
+        if raw_host:
+            host = resolve_path(raw_host)
+            host_ok = host.is_dir()
+            line += f"，仓库 {host}（{'存在' if host_ok else '不存在'}）"
+        print(line)
+        ok = ok and script_ok and host_ok
     return ok
 
 
@@ -169,6 +194,7 @@ def _doctor(cfg) -> int:
         ok = False
         print(f"  - 测试项发现失败：{exc}")
     ok = _sdk_report(cfg) and ok
+    ok = _lifecycle_report() and ok
     ok = _writable("日志目录", cfg.logs_dir) and ok
     ok = _writable("上传队列", cfg.outbox_dir) and ok
     print(f"服务端：{cfg.server_base_url}")

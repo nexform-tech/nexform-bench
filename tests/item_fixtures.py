@@ -16,7 +16,6 @@ REAL_ITEMS = [
     "arm.pretest", "arm.home", "arm.estop", "arm.direction",
     "arm.can_retest", "arm.zero_g", "arm.repeat",
     "arm.joint_range", "arm.aging", "arm.soft_limit", "arm.finalizer",
-    "ee.gripper_cycles", "ee.hand_cycles", "ee.finalizer",
 ]
 
 HARDWARE = {
@@ -35,17 +34,6 @@ HARDWARE = {
         "test_a": [0.1, 0, 0, 0, 0, 0, 0],
         "test_b": [-0.1, 0, 0, 0, 0, 0, 0],
     },
-    "gripper": {
-        "channel": "can0", "can_id": 8, "calibration": "",
-        "test_stroke_mm": 85.452, "speed_mm_s": 40, "cycles": 2,
-    },
-    "hand": {
-        "driver": "l6", "side": "left", "interface": "can0",
-        "fist_pose": [0, 0, 0, 0, 0, 0],
-        "open_pose": [100, 50, 100, 100, 100, 100],
-        "move_s": 0.01, "thumb_delay_s": 0.0, "cycles": 2,
-    },
-    "end_effector": {"kind": "gripper"},
 }
 
 CRITERIA = {
@@ -54,8 +42,6 @@ CRITERIA = {
     "arm.zero_g": {"hold_s": 0.2, "enter_settle_s": 0.05,
                    "stop_settle_s": 0.1, "drift_fail_deg": 5.0},
     "arm.repeat": {"cycles": 2, "settle_s": 0.05},
-    "ee.gripper_cycles": {"cycles": 2},
-    "ee.hand_cycles": {"cycles": 2},
     "arm.can_retest": {"duration_s": 0.4, "sample_hz": 50.0},
     "arm.joint_range": {"speed": 50.0, "hold_s": 0.05,
                         "hold_window_s": 0.05, "sample_hz": 50.0},
@@ -66,10 +52,12 @@ CRITERIA = {
 
 
 def run_with_fake_sdk(tmp_path, env, ids, *, fails: str = "",
-                      timeout: float = 120):
+                      timeout: float = 120, hardware_extra=None):
     """用假 SDK 跑指定测试项（完整逻辑，不 --fake 短路）。"""
+    hardware = dict(HARDWARE)
+    hardware.update(dict(hardware_extra or {}))
     hw_config = tmp_path / "hardware.yaml"
-    hw_config.write_text(yaml.safe_dump(HARDWARE, allow_unicode=True),
+    hw_config.write_text(yaml.safe_dump(hardware, allow_unicode=True),
                          encoding="utf-8")
     criteria = tmp_path / "criteria.yaml"
     criteria.write_text(yaml.safe_dump(CRITERIA, allow_unicode=True),

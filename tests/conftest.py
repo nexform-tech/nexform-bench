@@ -37,6 +37,8 @@ def env() -> dict:
     old = out.get("PYTHONPATH", "")
     out["PYTHONPATH"] = str(SRC) + (os.pathsep + old if old else "")
     out["PYTHONUNBUFFERED"] = "1"
+    # 测试不碰真实硬件/SWD/DFU：运行前后置默认关掉，需要的用例自己删掉这个键。
+    out["NEXFORM_BENCH_SKIP_LIFECYCLE"] = "1"
     return out
 
 

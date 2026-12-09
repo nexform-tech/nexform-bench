@@ -14,7 +14,7 @@
   IMU 不可用时按配置失败，不会静默退化成编码器判据。
 
 IMU 安装标定：``imu.cal_file``（默认 ``var/imu_mount.json``）优先，否则用内置
-标定。换夹爪/支架/传感器后，用 ``--set imu_calibrate=true`` 单独跑一次标定：
+标定。换夹具/支架/传感器后，用 ``--set imu_calibrate=true`` 单独跑一次标定：
 
     python items/arm/040_direction.py --yes --set imu_calibrate=true
 
@@ -488,7 +488,7 @@ def classify(joint: int, cmd_delta: float, dq: Sequence[float], *,
 数据来源与安装标定
 ------------------
 - 传感器：维特 WT9011DCL，USB 接收器 VID:PID ``1915:521A``，115200 8N1。
-- 安装旋转 ``R_flange_sensor`` 只随**支架/装法**变化；换夹爪、换支架或换
+- 安装旋转 ``R_flange_sensor`` 只随**支架/装法**变化；换夹具、换支架或换
   传感器时必须重新标定（见 :func:`calibrate` / :func:`save_mount`）。
 - 本机内置 2026-12-02 在 ``Litearm1.14.2-7J`` 上标定的值；外部
   ``var/imu_mount.json`` 优先。标定不可靠时测试项必须判失败，不能把

@@ -58,7 +58,7 @@ def resolve_version(explicit: str = "") -> str:
 
 
 def prepare_sdks() -> dict:
-    """每次构建都从 GitHub 拉取 litearm / litegrip 最新源码。
+    """每次构建都从 GitHub 拉取 litearm 最新源码。
 
     `NEXFORM_BENCH_SKIP_SDK_FETCH=1` 时退回仓内快照（离线构建）。
     """
@@ -71,8 +71,6 @@ def prepare_sdks() -> dict:
     versions = fetch_latest(SDK_CACHE)
     os.environ["NEXFORM_BENCH_SDK_LITEARM"] = str(
         SDK_CACHE / "litearm-python" / "src" / "litearm")
-    os.environ["NEXFORM_BENCH_SDK_LITEGRIP"] = str(
-        SDK_CACHE / "litegrip-python" / "src" / "litegrip")
     os.environ["NEXFORM_BENCH_SDK_VERSIONS"] = str(
         SDK_CACHE / "sdk_versions.json")
     return versions
@@ -84,16 +82,14 @@ def check_inputs() -> None:
     except Exception as exc:                     # noqa: BLE001
         raise SystemExit(
             "缺少 PyInstaller：先运行 `python -m pip install pyinstaller`") from exc
-    for env_name, name, package in (
-            ("NEXFORM_BENCH_SDK_LITEARM", "litearm-python", "litearm"),
-            ("NEXFORM_BENCH_SDK_LITEGRIP", "litegrip-python", "litegrip")):
-        path = Path(os.environ.get(env_name)
-                    or ROOT / "sdk" / name / "src" / package)
-        if not path.is_dir():
-            raise SystemExit(f"缺少 SDK：{path}")
-    linker = ROOT / "sdk" / "linkerbot-python-sdk" / "src"
-    if not linker.is_dir():
-        raise SystemExit(f"缺少内置灵巧手 SDK：{linker}")
+    path = Path(os.environ.get("NEXFORM_BENCH_SDK_LITEARM")
+                or ROOT / "sdk" / "litearm-python" / "src" / "litearm")
+    if not path.is_dir():
+        raise SystemExit(f"缺少 SDK：{path}")
+    for name in ("activate.py", "erase_license.py"):
+        script = ROOT / "tools" / "activation" / name
+        if not script.is_file():
+            raise SystemExit(f"缺少运行前后置脚本：{script}")
 
 
 def run_pyinstaller() -> Path:
@@ -118,8 +114,6 @@ def smoke(exe: Path) -> None:
         hw.write_text(
             "sdk_paths:\n"
             "  - sdk/litearm-python/src\n"
-            "  - sdk/litegrip-python/src\n"
-            "  - sdk/linkerbot-python-sdk/src\n"
             "arm:\n"
             "  port: /dev/null\n",
             encoding="utf-8")

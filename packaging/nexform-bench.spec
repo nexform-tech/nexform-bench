@@ -8,7 +8,7 @@
   _MEIPASS/config/...        配置
   _MEIPASS/items/...         测试项与 _common
   _MEIPASS/assets/...        轨迹
-  _MEIPASS/sdk/...           内置的 litearm / litegrip / linkerbot 源码
+  _MEIPASS/sdk/...           内置的 litearm 源码
   _MEIPASS/server/users.json mock 账号表
   _MEIPASS/docs/...          文档
 
@@ -50,17 +50,13 @@ def _tree(src: Path, dst: str, *, skip_names=()):
 
 LITEARM_SDK = Path(os.environ.get("NEXFORM_BENCH_SDK_LITEARM")
                    or ROOT / "sdk" / "litearm-python" / "src" / "litearm")
-LITEGRIP_SDK = Path(os.environ.get("NEXFORM_BENCH_SDK_LITEGRIP")
-                    or ROOT / "sdk" / "litegrip-python" / "src" / "litegrip")
 SDK_VERSIONS = os.environ.get("NEXFORM_BENCH_SDK_VERSIONS", "")
 
 datas = []
 datas += _tree(ROOT / "items", "items")
+datas += _tree(ROOT / "tools" / "activation", "tools/activation")
 datas += _tree(ROOT / "assets", "assets")
 datas += _tree(LITEARM_SDK, "sdk/litearm-python/src/litearm")
-datas += _tree(LITEGRIP_SDK, "sdk/litegrip-python/src/litegrip")
-datas += _tree(ROOT / "sdk" / "linkerbot-python-sdk",
-               "sdk/linkerbot-python-sdk")
 if (ROOT / "sdk" / "README.md").is_file():
     datas.append((str(ROOT / "sdk" / "README.md"), "sdk"))
 if SDK_VERSIONS and Path(SDK_VERSIONS).is_file():
@@ -77,8 +73,7 @@ for name in ("README.md", "README.zh-CN.md"):
         datas.append((str(path), "."))
 
 hiddenimports = ["yaml", "numpy"]
-for package in ("serial", "can"):
-    hiddenimports += collect_submodules(package)
+hiddenimports += collect_submodules("serial")
 
 excludes = [
     "tkinter",

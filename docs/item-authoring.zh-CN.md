@@ -6,7 +6,7 @@
 
 ## 文件与发现
 
-- 一个测试项 = 一个 `.py` 文件，放在 `items/` 下，按域建子目录（`arm/`、`ee/`、`motor/`）。
+- 一个测试项 = 一个 `.py` 文件，放在 `items/` 下，按域建子目录（本台架只有 `arm/`）。
 - `items_local/` 是现场覆盖层：同名 `id` 覆盖 `items/`，软件升级不会冲掉现场改动。
 - 文件名与目录名以 `_` 开头的会被跳过；共享代码放 `items/_common/`。
 - 界面把脚本所在目录显示为 **Tab 页**（`arm`、`ee`、`motor`……）；页名就是目录名，把文件移到别的目录，页就跟着变。
@@ -17,8 +17,7 @@ items/
   _common/bench_hw.py     # 共用硬件会话（以下划线开头，不会被当成测试项）
   arm/010_pretest.py
   arm/030_estop.py
-  ee/010_gripper_cycles.py
-  motor/010_can.py
+  arm/099_finalizer.py
 ```
 
 ## 清单 `ITEM`
@@ -101,8 +100,6 @@ with hw.arm_session(ctx, enable=True) as arm:
 | 会话 | SDK | 说明 |
 | --- | --- | --- |
 | `arm_session(ctx, enable=True)` | litearm-python | 打开 STM32；注册急停回调；关闭时不断言使能 |
-| `gripper_session(ctx)` | litegrip-python | 连接、加载标定、使能；无标定拒绝动作 |
-| `hand_session(ctx)` | LinkerHand SDK | 绕开顶层 `__init__` 的重依赖 |
 
 - 末端 IMU 不是会话：`items/arm/040_direction.py` 内置维特 USB 驱动与标定数学，
   只被 `arm.direction` 使用；只有 `imu.enabled` 为 true 时才需要 `numpy`。
@@ -192,4 +189,4 @@ PYTHONPATH=src python -m nexform_bench.runner.child \
 - `run` 返回不支持的类型 —— 该项判失败，日志里有类型名。
 - 停止时用 `time.sleep` —— 测试项无法及时放手。
 - 在 items 里写死阈值 —— 现场改判据应走 `criteria.yaml`。
-- 直接 `import litegrip` 而不走 `bench_hw` —— 可能落到本机的旧副本。
+- 直接 `import litearm` 而不走 `bench_hw` —— 可能落到本机的旧副本。

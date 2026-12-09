@@ -26,7 +26,7 @@ def test_main_window_lists_demo_items(qt_app):
     window = MainWindow(cfg, _session(), None)
     ids = [window.specs[i]["id"] for i in window.order]
     assert "arm.pretest" in ids
-    assert "ee.finalizer" in ids
+    assert "arm.finalizer" in ids
     # 每个目录一个 tab 页；所有页的行数加起来等于测试项数。
     assert sum(table.rowCount() for table in window.item_tables.values()) == len(
         window.order)
@@ -67,13 +67,13 @@ def test_checkbox_selection_drives_start_list(qt_app):
 def test_disabled_items_are_unchecked_but_can_be_manually_enabled(qt_app):
     cfg = load_config()
     cfg.items_allow = []
-    cfg.disabled_items = ["ee.*"]
+    cfg.disabled_items = ["arm.aging"]
     window = MainWindow(cfg, _session(), None)
     # 未启用项默认不勾选，但复选框允许手工点击。
-    assert "ee.finalizer" not in window.checked
+    assert "arm.aging" not in window.checked
     assert "arm.pretest" in window.checked
-    row = window._row_of("ee.finalizer")
-    table = _table(window, "ee.finalizer")
+    row = window._row_of("arm.aging")
+    table = _table(window, "arm.aging")
     item = table.item(row, 0)
     assert item.flags() & Qt.ItemIsUserCheckable
     assert item.checkState() == Qt.Unchecked
@@ -82,24 +82,24 @@ def test_disabled_items_are_unchecked_but_can_be_manually_enabled(qt_app):
     # 手工勾选 = 本次强制启用。
     window.item_tabs.setCurrentWidget(table)
     item.setCheckState(Qt.Checked)
-    assert "ee.finalizer" in window.checked
-    assert "ee.finalizer" in window._start_ids()
+    assert "arm.aging" in window.checked
+    assert "arm.aging" in window._start_ids()
     assert table.item(row, 4).text() == "手动启用"
 
     item.setCheckState(Qt.Unchecked)
-    assert "ee.finalizer" not in window.checked
-    assert "ee.finalizer" not in window._start_ids()
+    assert "arm.aging" not in window.checked
+    assert "arm.aging" not in window._start_ids()
 
     # 全选覆盖所有页的所有脚本；未启用项按「手动启用」纳入。
     window._set_all_checked(True)
-    assert "ee.finalizer" in window.checked
-    table = _table(window, "ee.finalizer")
-    row = window._row_of("ee.finalizer")
+    assert "arm.aging" in window.checked
+    table = _table(window, "arm.aging")
+    row = window._row_of("arm.aging")
     assert table.item(row, 4).text() == "手动启用"
     window._set_all_checked(False)
     assert not window.checked
-    table = _table(window, "ee.finalizer")
-    row = window._row_of("ee.finalizer")
+    table = _table(window, "arm.aging")
+    row = window._row_of("arm.aging")
     assert table.item(row, 0).checkState() == Qt.Unchecked
     assert table.item(row, 4).text() == "未启用"
 
@@ -107,23 +107,24 @@ def test_disabled_items_are_unchecked_but_can_be_manually_enabled(qt_app):
 def test_description_is_shown_when_idle(qt_app):
     cfg = load_config()
     cfg.items_allow = []
+    cfg.disabled_items = ["arm.aging"]
     window = MainWindow(cfg, _session(), None)
     row = window._row_of("arm.zero_g")
     text = _table(window, "arm.zero_g").item(row, 5).text()
     assert "零重力" in text
-    row = window._row_of("ee.finalizer")
-    assert "本工位未启用" in _table(window, "ee.finalizer").item(row, 5).text()
+    row = window._row_of("arm.aging")
+    assert "本工位未启用" in _table(window, "arm.aging").item(row, 5).text()
 
 
-def test_items_allow_marks_other_groups_disabled(qt_app):
+def test_items_allow_marks_other_items_disabled(qt_app):
     cfg = load_config()
-    cfg.items_allow = ["arm.*"]
+    cfg.items_allow = ["arm.pretest"]
     window = MainWindow(cfg, _session(), None)
-    # 列表仍显示全部脚本，只是非本工位的项标为未启用。
-    assert "ee.finalizer" in window.specs
-    assert window._is_disabled("ee.finalizer")
+    # 列表仍显示全部脚本，只是非本工位允许的项标为未启用。
+    assert "arm.aging" in window.specs
+    assert window._is_disabled("arm.aging")
     assert not window._is_disabled("arm.pretest")
-    assert "items_allow" in window._disabled_reason("ee.finalizer")
+    assert "items_allow" in window._disabled_reason("arm.aging")
 
 
 def test_start_asks_environment_once_and_can_be_cancelled(qt_app, monkeypatch):
@@ -178,7 +179,7 @@ def test_start_runs_only_the_current_tab(qt_app):
     enabled = {i for i in window.order if not window._is_disabled(i)}
     assert window.checked == enabled
 
-    for group in ("arm", "ee"):
+    for group in groups:
         window.item_tabs.setCurrentWidget(window.item_tables[group])
         expected = {i for i in groups[group] if not window._is_disabled(i)}
         assert set(window._start_ids()) == expected
@@ -190,12 +191,11 @@ def test_groups_are_tabs_named_after_script_directories(qt_app):
     window = MainWindow(cfg, _session(), None)
     groups = window._grouped_ids()
     assert "arm" in groups
-    assert "ee" in groups
+    assert "ee" not in groups
 
     labels = [window.item_tabs.tabText(i)
               for i in range(window.item_tabs.count())]
     assert any(text.startswith("arm（") for text in labels)
-    assert any(text.startswith("ee（") for text in labels)
     # 每个 tab 页里就是该目录下的脚本。
     for group, ids in groups.items():
         assert window.item_tables[group].rowCount() == len(ids)

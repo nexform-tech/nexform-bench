@@ -17,12 +17,12 @@ NexForm Bench 是 NexForm 产品体系的出厂测试台。操作员登录后勾
 - **故障监控**：压力测试运行中由测试项一侧采样机械臂状态，底部「故障」页实时显示哪根轴、原因与处置；故障出现时自动翻页，运行结束后保留最后一次快照。
 - **带 IMU 的方向检查**：`arm.direction` 保留编码器判据，并可接维特 WT9011DCL 末端 IMU 验证真实旋转轴；内置一套安装标定，换夹具后可重新标定。
 - **动力学辨识**：`arm.identify` 调用外部 `10_identify`（路径在 `config/hardware.yaml` 的 `identify.tool`），在零重力项之前跑 96 参数辨识；结果存本次运行目录的 `identify/`，写回固件 RAM，再用 `save_params()`（0x25）固化到 Flash；`identify/SN_*.yaml` 还会作为**独立上传记录**（`schema=nexform.bench.identify.v1`，原始载荷为 YAML 的 gzip）入队；辨识参数同时作为 `identify_params` 事件写入 `events.jsonl`，随运行日志一起上传。
+- **运行前后置（激活 / 擦除授权）**：每次真实运行在第一个测试项之前调用 `tools/activation/activate.py`（读 `0x2F` → 领凭据 → `0x3F` 写入 → 回读），在所有测试项之后（**停止/急停也执行**）调用 `erase_license.py`（`0x15` 进 DFU → 擦 sector 6 → reset → 重连回读 `state == 0`）。脚本与仓库根在 `config/hardware.yaml` 的 `lifecycle` 段配置；`--fake` / `--dry-run` 不执行。擦除前会失能，臂可能下垂。
 - **运行历史**：按日期、测试项、脚本片段、结果过滤本地台账，直接跳到运行目录。
 - **上传**：跑完先落盘；`var/outbox/pending/` 每 30 秒重传一次，成功删除，4xx 移到 `failed/`，断网下次再传。
 - **部署自检**：`--check` 检查测试项清单、SDK 来源、日志/队列目录可写性。
 
-测试项骨架覆盖整臂、夹爪与灵巧手；硬件层只用三套 SDK：
-`litearm-python`、`litegrip-python`、LinkerHand SDK。
+本台架只测整臂；硬件层只用一套 SDK：`litearm-python`。
 
 ## 安装
 
@@ -67,8 +67,8 @@ chmod +x nexform-bench-0.1.0-linux-amd64
 Conventional Commits 合入 `main` 后触发 semantic-release（打 tag、建 GitHub
 Release）；`package` 作业构建 sdist 与 wheel，`binary` 作业构建**自包含的
 Linux 可执行文件**（Python、Qt、SDK、测试项全部内置），
-每次构建前自动拉取 GitHub 上最新的 `litearm-python` 与 `litegrip-python`，
-灵巧手 SDK 固定仓内版本。PR 也会先构建包和二进制，坏掉的打包配置在产生 tag
+每次构建前自动拉取 GitHub 上最新的 `litearm-python`。PR 也会先构建包和二进制，
+坏掉的打包配置在产生 tag
 之前就会被拦下。本仓库是
 内部产品，**不发布到 PyPI**。详见 [发布与打包](docs/release.zh-CN.md)。
 
@@ -132,11 +132,10 @@ logs/
 
 ## 已知缺口
 
-- **真机验证（2026-11-30）**：整臂 7 项已在真机（`Litearm1.12.3-7J`）通过；末端执行器项因本工位未接硬件，尚未验证（已用 `disabled_items` 默认禁用）。
+- **真机验证（2026-11-30）**：整臂 7 项已在真机（`Litearm1.12.3-7J`）通过。
 - **IMU**：IMU 方向检查只做了离线/假 SDK 验证，尚未上真机。
 - **独立二进制**：CI 里已构建并自检（`--check`、冻结 listing/child），但尚未接真机跑过。
-- **电机身份 / 参数比对**：`litegrip.can` 的 `read_param` 可补；`save_params` 写 Flash 不可逆，不自动做。
-- **判据标定**：`arm.repeat` 的 `max_range_rad`、夹爪 `min_stroke_mm` 是占位值，须真机标定。
+- **判据标定**：`arm.repeat` 的 `max_range_rad` 是占位值，须真机标定。
 - **上传粒度**：一次运行一条记录；若服务端要求每项一条，需要先注册 `testItem`。
 
 ## 文档
