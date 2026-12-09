@@ -15,9 +15,9 @@ The bench must keep working when the server is offline, and the team must be abl
 | Component | Responsibility | Depends on |
 | --- | --- | --- |
 | PyQt5 host `app/` | Login, item selection and ordering, progress, logs, run history, upload queue, e-stop | PyQt5 |
-| Runner subprocess `runner/child.py` | Discover manifests, execute in order, per-item timeout, collect events, safety callbacks | Python subprocess |
+| Runner subprocess `runner/child.py` | Discover manifests, execute in order, per-item timeout, run lifecycle (activate/erase), collect events, safety callbacks | Python subprocess |
 | Item contract `runner/manifest.py` | One `.py` with an `ITEM` dict and `run(ctx)` | None |
-| Test items `items/**` | All test logic and hardware access | litearm / litegrip / LinkerHand SDK |
+| Test items `items/**` | All test logic and hardware access | litearm-python |
 | Hardware sessions `items/_common/bench_hw.py` | Pin SDKs, open/close sessions, register safety callbacks, sample `arm_state` during runs | The three SDKs |
 | Fault page `app/fault_page.py` | Per-axis fault reason/action, event history, clear/reset/read snapshot | PyQt5, `maintenance.py` |
 | Ledger and logs `ledger/store.py` | `run.json` / `events.jsonl` / per-item logs / `index.jsonl` | Local disk |

@@ -41,12 +41,12 @@ Expected: all tests pass and `--check` exits 0.
 ## 3. Configuration
 
 - `config/bench.yaml`: title, station, model, server, upload retry, local mock.
-- `config/hardware.yaml`: SDK paths, serial port, CAN, gripper calibration, poses, motion amplitudes, IMU.
+- `config/hardware.yaml`: SDK paths, serial port, poses, motion amplitudes, IMU, the dynamics-identification tool, and the run lifecycle (activation / license-erase) scripts.
 - `config/criteria.yaml`: field criterion overrides.
 
-The three SDKs are vendored under `sdk/`; `sdk_paths` points there and `--check`
-asserts the imported copies. Set `NEXFORM_BENCH_SDK_PATHS` to develop against
-local SDK checkouts.
+`litearm-python` is vendored under `sdk/`; `sdk_paths` points there and `--check`
+asserts the imported copy. Set `NEXFORM_BENCH_SDK_PATHS` to develop against a
+local SDK checkout.
 
 ## 4. Run
 

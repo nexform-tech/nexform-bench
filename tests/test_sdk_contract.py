@@ -4,7 +4,7 @@
 不需要硬件：只导入模块、构造不碰设备的对象、检查方法/属性存在。
 SDK 没装时跳过；联调时这样跑：
 
-    NEXFORM_BENCH_SDK_PATHS=$PWD/sdk/litearm-python/src:$PWD/sdk/litegrip-python/src \
+    NEXFORM_BENCH_SDK_PATHS=$PWD/sdk/litearm-python/src \
     pytest tests/test_sdk_contract.py -q
 """
 from __future__ import annotations
@@ -28,12 +28,7 @@ def _available() -> bool:
         return False
     try:
         import litearm
-        import litegrip
-        import litegrip.can
         hw.verify_origin(litearm, "litearm")
-        hw.verify_origin(litegrip, "litegrip")
-        hw.verify_origin(litegrip.can, "litegrip.can")
-        hw._hand_root()
     except (ImportError, RuntimeError):
         return False
     return True
@@ -70,35 +65,3 @@ def test_arm_surface():
         assert hasattr(param, name), f"JointParam 缺 {name}"
     assert hasattr(params.JointParams, "all_joint_params")
 
-
-def test_gripper_surface():
-    from litegrip import LiteGrip
-
-    gripper = LiteGrip(channel="can0", can_id=8)  # 只构造，不 connect
-    for name in ("connect", "load_calibration", "enable", "stop",
-                 "disconnect", "goto", "close", "open"):
-        assert hasattr(gripper, name), f"LiteGrip 缺 {name}"
-    assert hasattr(gripper.config, "calibrated")
-
-
-def test_motor_can_surface():
-    import litegrip.can as can
-    from litegrip.can.motor import MotorParams, MotorState
-
-    transport = can.CanTransport("can0")         # 只构造，不 open
-    controller = can.MotorController(transport)
-    for name in ("add_motor", "poll", "enable", "disable", "control_mit",
-                 "read_param", "close"):
-        assert hasattr(controller, name), f"MotorController 缺 {name}"
-    assert hasattr(can.MotorType, "DM4310")
-
-    motor = MotorState(MotorParams())
-    for name in ("can_id", "mst_id", "motor_type", "position", "error",
-                 "t_mos", "t_coil"):
-        assert hasattr(motor, name), f"MotorState 缺 {name}"
-
-
-def test_hand_class_loads_without_top_level_deps():
-    cls = hw._load_hand_class("l6", "L6")
-    assert cls.__name__ == "L6"
-    assert hw._load_hand_class("l6", "L6") is cls     # 幂等

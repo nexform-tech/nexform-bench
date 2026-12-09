@@ -17,30 +17,11 @@ def test_estop_without_latch_fails(tmp_path, env):
     assert "锁存" in end["detail"]
 
 
-def test_gripper_close_failure_fails(tmp_path, env):
-    proc, events, _log = run_with_fake_sdk(
-        tmp_path, env, ["ee.gripper_cycles"], fails="gripper_close")
-    end = ends_by_id(events)["ee.gripper_cycles"]
-    assert end["status"] == "fail"
-    assert "开合失败" in end["detail"]
-
-
-def test_hand_stuck_fails(tmp_path, env):
-    proc, events, _log = run_with_fake_sdk(
-        tmp_path, env, ["ee.hand_cycles"], fails="hand_stuck")
-    end = ends_by_id(events)["ee.hand_cycles"]
-    assert end["status"] == "fail"
-    assert "没有按预期变化" in end["detail"]
-
-
 def test_healthy_run_still_passes(tmp_path, env):
     """同一套夹具，不注入故障时必须通过（防止负向测试本身写错）。"""
     proc, events, _log = run_with_fake_sdk(
-        tmp_path, env,
-        ["arm.estop", "ee.gripper_cycles", "ee.hand_cycles"])
+        tmp_path, env, ["arm.estop"])
     ends = ends_by_id(events)
     assert {item: end["status"] for item, end in ends.items()} == {
         "arm.estop": "pass",
-        "ee.gripper_cycles": "pass",
-        "ee.hand_cycles": "pass",
     }

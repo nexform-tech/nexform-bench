@@ -27,8 +27,10 @@ class _Ctx:
 
 def test_hardware_config_loads():
     cfg = hw.load_config()
-    assert cfg["gripper"]["can_id"] == 8
-    assert cfg["hand"]["driver"] == "l6"
+    assert cfg["arm"]["estop_joint"] == 1
+    assert "gripper" not in cfg
+    assert "hand" not in cfg
+    assert "end_effector" not in cfg
 
 
 def test_missing_pose_skips_instead_of_guessing(monkeypatch):

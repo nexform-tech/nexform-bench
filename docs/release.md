@@ -38,19 +38,17 @@ The GitHub Release gets three sets of files:
 - `nexform_bench-<version>-py3-none-any.whl` — the Python package and console
   scripts.
 - `nexform-bench-<version>-linux-amd64` + `SHA256SUMS-linux-amd64` — one-file
-  standalone executable. It bundles Python, PyQt5, PyYAML, python-can,
-  pyserial, numpy, the three hardware SDKs, the item scripts, configs and
-  trajectories. A target machine
-  needs no Python environment; only the base Linux system libraries remain.
-  Logs and `var/` go next to the executable, falling back to
+  standalone executable. It bundles Python, PyQt5, PyYAML, pyserial, numpy,
+  the `litearm-python` SDK, the item scripts, configs and trajectories. A
+  target machine needs no Python environment; only the base Linux system
+  libraries remain. Logs and `var/` go next to the executable, falling back to
   `~/.local/share/nexform-bench` when that directory is read-only.
 
-Every binary build fetches the latest default branch of `litearm-python` and
-`litegrip-python` from GitHub before PyInstaller. The resolved commit SHAs are
-embedded as `sdk/sdk_versions.json` and printed in the build log. The dexterous
-hand SDK (`linkerbot-python-sdk`) stays pinned to the vendored snapshot.
-Offline builds can set `NEXFORM_BENCH_SKIP_SDK_FETCH=1` to use the source-tree
-snapshots; `python packaging/fetch_sdks.py --update-vendor` refreshes those.
+Every binary build fetches the latest default branch of `litearm-python` from
+GitHub before PyInstaller. The resolved commit SHA is embedded as
+`sdk/sdk_versions.json` and printed in the build log. Offline builds can set
+`NEXFORM_BENCH_SKIP_SDK_FETCH=1` to use the source-tree snapshot;
+`python packaging/fetch_sdks.py --update-vendor` refreshes it.
 
 ## PyPI
 

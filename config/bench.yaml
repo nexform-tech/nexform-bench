@@ -23,8 +23,8 @@ app:
   items_allow: ["arm.*"]
   # 本工位不支持的测试项（glob，按 id 匹配）；界面里默认不勾选，
   # 但操作员可以手工勾选强制本次运行（危险项自身仍会二次确认）。
-  # 这台工位只接整臂，没有末端执行器。
-  disabled_items: ["ee.*"]
+  # 激活/擦除已改为运行前后置（见 hardware.yaml 的 lifecycle），不是测试项。
+  disabled_items: []
   logs_dir: "logs"
   outbox_dir: "var/outbox"
 

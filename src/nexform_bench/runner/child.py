@@ -21,6 +21,7 @@ import threading
 import traceback
 from pathlib import Path
 
+from ..lifecycle import build_hooks
 from .discover import discover
 from .execute import Executor
 from .protocol import ProtocolWriter, now_iso, split_protocol_stream
@@ -190,12 +191,15 @@ def main(argv=None) -> int:
         except Exception as exc:                 # noqa: BLE001
             writer.emit({"t": "log", "level": "warn",
                          "text": f"运行元数据写入失败：{exc}"})
+        pre_run, post_run = build_hooks(
+            fake=args.fake, dry_run=args.dry_run)
         executor = Executor(
             discovery.specs, ids, writer.emit,
             fake=args.fake, dry_run=args.dry_run,
             default_timeout_s=args.default_timeout,
             criteria_overrides=criteria,
             run_dir=log_dir,
+            pre_run=pre_run, post_run=post_run,
         )
         control = _ControlReader(executor)
         control.start()

@@ -35,15 +35,13 @@ GitHub Release 会挂三组文件：
   `assets/`、`server/`、`sdk/`、`vendor/`、`docs/`。
 - `nexform_bench-<version>-py3-none-any.whl` —— Python 包与控制台入口。
 - `nexform-bench-<version>-linux-amd64` + `SHA256SUMS-linux-amd64` —— onefile
-  独立可执行文件。内含 Python、PyQt5、PyYAML、python-can、pyserial、numpy、
-  三个硬件 SDK、测试项脚本、配置与轨迹。目标机不需要 Python 环境，只依赖 Linux 基础系统库。日志与 `var/` 写在
+  独立可执行文件。内含 Python、PyQt5、PyYAML、pyserial、numpy、
+  `litearm-python` SDK、测试项脚本、配置与轨迹。目标机不需要 Python 环境，只依赖 Linux 基础系统库。日志与 `var/` 写在
   exe 旁；目录不可写时回退到 `~/.local/share/nexform-bench`。
 
-每次构建二进制前，都会从 GitHub 拉取 `litearm-python` 与 `litegrip-python`
-默认分支的最新源码；解析出的 commit SHA 会写进包内的
-`sdk/sdk_versions.json` 并打印在构建日志里。灵巧手 SDK
-（`linkerbot-python-sdk`）暂时固定在仓内快照。离线构建可设
-`NEXFORM_BENCH_SKIP_SDK_FETCH=1` 使用源码树快照；
+每次构建二进制前，都会从 GitHub 拉取 `litearm-python` 默认分支的最新源码；
+解析出的 commit SHA 会写进包内的 `sdk/sdk_versions.json` 并打印在构建日志里。
+离线构建可设 `NEXFORM_BENCH_SKIP_SDK_FETCH=1` 使用源码树快照；
 `python packaging/fetch_sdks.py --update-vendor` 可刷新快照。
 
 ## PyPI

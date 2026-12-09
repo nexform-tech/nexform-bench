@@ -31,7 +31,9 @@ class Executor:
                  fake: bool = False, dry_run: bool = False,
                  default_timeout_s: float = 600.0,
                  criteria_overrides: Optional[Dict[str, dict]] = None,
-                 run_dir=None):
+                 run_dir=None,
+                 pre_run: Optional[Callable[[Callable[[dict], None]], dict]] = None,
+                 post_run: Optional[Callable[[Callable[[dict], None]], dict]] = None):
         self.specs = dict(specs)
         self.ids = [str(x) for x in ids]
         self._emit = emit
@@ -40,6 +42,9 @@ class Executor:
         self.default_timeout_s = float(default_timeout_s)
         self.criteria_overrides = dict(criteria_overrides or {})
         self.run_dir = Path(run_dir) if run_dir else None
+        #: 运行前后置（激活 / 擦除授权）。返回 dict: {"ok", "detail", ...}
+        self.pre_run = pre_run
+        self.post_run = post_run
 
         self.artifacts: Dict[str, Any] = {}
 
@@ -202,6 +207,27 @@ class Executor:
         results: List[dict] = []
         overall_ok = not missing
         hard_abort = False
+
+        # ── 前置：激活授权（不碰测试项）──────────────────────────────────
+        self._current_item = ""
+        self._current_index = -1
+        pre: Optional[dict] = None
+        if self.pre_run is not None and not self.dry_run:
+            self.emit({"t": "run_pre_start", "phase": "activation"})
+            try:
+                pre = dict(self.pre_run(self.emit))
+            except BaseException as exc:         # noqa: BLE001 —— 前置失败必须收口
+                pre = {"ok": False,
+                       "detail": f"{exc.__class__.__name__}: {exc}"}
+            self.emit({"t": "run_pre_end", **(pre or {})})
+            if not pre.get("ok"):
+                hard_abort = True
+                overall_ok = False
+                self._abort_reason = (
+                    f"前置激活失败：{pre.get('detail') or '未知错误'}")
+                self.emit({"t": "log", "level": "error",
+                           "text": self._abort_reason})
+
         for index, spec in enumerate(plan):
             self._current_index = index
             self._current_item = spec.id
@@ -231,6 +257,25 @@ class Executor:
             if aborted_run:
                 hard_abort = True
 
+        # ── 后置：擦除授权（停止/急停也执行；前置失败则跳过）────────────
+        self._current_item = ""
+        self._current_index = -1
+        post: Optional[dict] = None
+        if (self.post_run is not None and not self.dry_run
+                and (pre is None or pre.get("ok"))):
+            self.emit({"t": "run_post_start", "phase": "erase_license"})
+            try:
+                post = dict(self.post_run(self.emit))
+            except BaseException as exc:         # noqa: BLE001
+                post = {"ok": False,
+                        "detail": f"{exc.__class__.__name__}: {exc}"}
+            self.emit({"t": "run_post_end", **(post or {})})
+            if not post.get("ok"):
+                overall_ok = False
+                self.emit({"t": "log", "level": "error",
+                           "text": "收尾擦除失败："
+                                   + str(post.get("detail") or "未知错误")})
+
         ended_at = now_iso()
         outcome = {
             "ok": bool(overall_ok and not self.aborted),
@@ -240,6 +285,8 @@ class Executor:
             "duration_s": round(time.monotonic() - t0, 2),
             "items": results,
             "abort_reason": self._abort_reason,
+            "pre": pre,
+            "post": post,
         }
         self.emit({"t": "run_end", **outcome})
         self._clear_safety("")

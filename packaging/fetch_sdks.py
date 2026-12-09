@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Fetch the latest litearm / litegrip SDK sources from GitHub.
+"""Fetch the latest litearm SDK sources from GitHub.
 
 The binary build calls :func:`fetch_latest` before PyInstaller; the source-tree
-snapshots under `sdk/` can be refreshed with ``--update-vendor``. The
-dexterous-hand SDK (`linkerbot-python-sdk`) stays pinned to the vendored copy.
+snapshots under `sdk/` can be refreshed with ``--update-vendor``.
 
 ``litearm/assets/`` (~61 MB of URDF/meshes) is not needed by the bench and is
 excluded from the fetched copy.
@@ -27,13 +26,10 @@ ROOT = Path(__file__).resolve().parents[1]
 REPOS = {
     "litearm-python": ("https://github.com/nexform-tech/litearm-python.git",
                        "litearm"),
-    "litegrip-python": ("https://github.com/nexform-tech/litegrip-python.git",
-                        "litegrip"),
 }
 #: 不随包分发的子目录（相对包目录）。
 EXCLUDE = {
     "litearm-python": {"assets", "__pycache__"},
-    "litegrip-python": {"__pycache__"},
 }
 
 
@@ -82,7 +78,6 @@ def fetch_latest(dest: Path, *, refs: Optional[Dict[str, str]] = None) -> dict:
         "schema": "nexform.sdk-versions.v1",
         "fetched_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         "repos": {},
-        "pinned": {"linkerbot-python-sdk": "vendored"},
     }
     with tempfile.TemporaryDirectory(prefix="nexform-sdk-fetch-") as tmp:
         work = Path(tmp)
@@ -123,12 +118,10 @@ def update_vendor(versions: dict, *, dest: Path) -> None:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="拉取 litearm / litegrip 最新 SDK")
+    ap = argparse.ArgumentParser(description="拉取 litearm 最新 SDK")
     ap.add_argument("--dest", default=str(ROOT / "packaging" / "sdk-cache"))
     ap.add_argument("--litearm-ref", default=os.environ.get(
         "NEXFORM_BENCH_LITEARM_REF", ""))
-    ap.add_argument("--litegrip-ref", default=os.environ.get(
-        "NEXFORM_BENCH_LITEGRIP_REF", ""))
     ap.add_argument("--update-vendor", action="store_true",
                     help="把拉取结果写回 sdk/（源码运行使用）")
     args = ap.parse_args()
@@ -137,7 +130,6 @@ def main() -> int:
     print(f"fetching SDKs into {dest}")
     versions = fetch_latest(dest, refs={
         "litearm-python": args.litearm_ref,
-        "litegrip-python": args.litegrip_ref,
     })
     print("versions:", dest / "sdk_versions.json")
     if args.update_vendor:

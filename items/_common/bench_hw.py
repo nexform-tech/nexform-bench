@@ -1,11 +1,9 @@
 # -*- coding: utf-8 -*-
 """测试项共用的硬件会话。
 
-硬件层只用三套 SDK：
+本台架只测整臂，硬件层只用一套 SDK：
 
 - 机械臂：`litearm-python`（`import litearm`，STM32 USB CDC）
-- 夹爪：`litegrip-python`（`from litegrip import LiteGrip`）
-- 灵巧手：`linkerbot` 的 `hand.l6` / `hand.o6`（绕开顶层 `__init__`，它会拖入 scipy）
 
 配置在 `config/hardware.yaml`；SDK 装在环境里，或用 `sdk_paths` 指向源码目录。
 
@@ -22,7 +20,6 @@ import os
 import sys
 import threading
 import time
-import types
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Dict, List
@@ -95,7 +92,7 @@ def ensure_sdk_paths() -> None:
 def verify_origin(module, label: str) -> Path:
     """导入后断言模块来自配置的 SDK 目录。
 
-    本机有两份同名包时，裸 import 会落到错的那份（`litegrip` 实测发生过）。
+    本机有两份同名包时，裸 import 会落到错的那份（实测发生过）。
     配了 `sdk_paths` 就必须验证 `__file__`，否则宁可直接失败。
     """
     file = Path(str(getattr(module, "__file__", "") or ""))
@@ -398,124 +395,3 @@ def tcp_of(arm, timeout: float = 0.6):
         return None
     return [float(v) for v in value[:3]]
 
-
-# ═════════════════════════════════════════════════════════════════════════════
-#  夹爪 —— litegrip-python
-# ═════════════════════════════════════════════════════════════════════════════
-@contextmanager
-def gripper_session(ctx, *, enable: bool = True):
-    cfg = section("gripper")
-    litegrip = _import("litegrip", "litegrip-python")
-    ctx.info(f"SDK litegrip: {Path(str(litegrip.__file__)).parent}")
-    gripper = litegrip.LiteGrip(
-        channel=str(cfg.get("channel") or "can0"),
-        can_id=int(cfg.get("can_id") or 0x08),
-    )
-    try:
-        gripper.connect()
-        calibration = str(cfg.get("calibration") or "")
-        loaded = gripper.load_calibration(path=calibration or None)
-        # 新版有 config.calibrated；旧版没有这个字段，退回 load_calibration 的返回值。
-        calibrated = getattr(gripper.config, "calibrated", None)
-        if calibrated is False or (calibrated is None and loaded is False):
-            raise RuntimeError(
-                "夹爪没有可用标定，拒绝盲动；请在 config/hardware.yaml 配 "
-                "gripper.calibration")
-        if enable:
-            result = gripper.enable()
-            if not bool(getattr(result, "ok", False)):
-                raise RuntimeError(
-                    f"夹爪使能失败（尝试 {getattr(result, 'tries', '?')} 次）")
-
-        def on_stop(reason: str) -> None:
-            try:
-                gripper.stop()
-                ctx.warn(f"夹爪已停止（{reason}）")
-            except Exception as exc:             # noqa: BLE001
-                ctx.error(f"夹爪停止失败：{exc.__class__.__name__}: {exc}")
-
-        ctx.on_safety_stop(on_stop)
-        try:
-            yield gripper
-        finally:
-            ctx.clear_safety_stop()
-    finally:
-        try:
-            gripper.disconnect()
-        except Exception:                        # noqa: BLE001
-            pass
-
-
-# ═════════════════════════════════════════════════════════════════════════════
-#  灵巧手 —— linkerbot（绕开顶层 __init__ 的 scipy/pydantic 依赖）
-# ═════════════════════════════════════════════════════════════════════════════
-_HAND_DRIVERS = {"l6": "L6", "o6": "O6"}
-_HAND_ROOT: Dict[str, Any] = {}
-
-
-def _hand_root() -> Path:
-    """`linkerbot` 包目录，不执行它的顶层 `__init__`（会拖入 scipy/pydantic）。"""
-    if "path" in _HAND_ROOT:
-        return _HAND_ROOT["path"]
-    existing = sys.modules.get("linkerbot")
-    if existing is not None and getattr(existing, "__path__", None):
-        path = Path(list(existing.__path__)[0])
-        _HAND_ROOT["path"] = path
-        return path
-    ensure_sdk_paths()
-    spec = importlib.util.find_spec("linkerbot")
-    if spec is None or not spec.submodule_search_locations:
-        raise RuntimeError(
-            "未安装 LinkerHand SDK（linkerbot）。装进运行环境，或在 "
-            "config/hardware.yaml 的 sdk_paths 指向源码目录。")
-    path = Path(list(spec.submodule_search_locations)[0])
-    roots = sdk_paths()
-    if roots and not any(path.is_relative_to(root) for root in roots):
-        raise RuntimeError(
-            f"linkerbot 实际来自 {path}，不在 sdk_paths 里；"
-            "裸 import 落到了别的副本。")
-    _HAND_ROOT["path"] = path
-    return path
-
-
-def _load_hand_class(driver: str, class_name: str):
-    module_name = f"linkerbot.hand.{driver}"
-    if module_name not in sys.modules:
-        root = _hand_root()
-        for name, child in (("linkerbot", root), ("linkerbot.hand", root / "hand")):
-            if name not in sys.modules:
-                module = types.ModuleType(name)
-                module.__path__ = [str(child)]
-                sys.modules[name] = module
-        importlib.import_module(module_name)
-    return getattr(sys.modules[module_name], class_name)
-
-
-@contextmanager
-def hand_session(ctx):
-    cfg = section("hand")
-    driver = str(cfg.get("driver") or "l6").lower()
-    class_name = _HAND_DRIVERS.get(driver)
-    if class_name is None:
-        raise RuntimeError(f"不支持的灵巧手驱动：{driver}（可用 l6 / o6）")
-    hand_cls = _load_hand_class(driver, class_name)
-    module = sys.modules.get(f"linkerbot.hand.{driver}")
-    if module is not None:
-        ctx.info(f"SDK linkerbot: {Path(str(module.__file__)).parent}")
-    hand = hand_cls(
-        side=str(cfg.get("side") or "left"),
-        interface_name=str(cfg.get("interface") or "can0"),
-    )
-    # 灵巧手没有硬件急停；停止后不再下发新帧就是最安全的动作。
-    def on_stop(reason: str) -> None:
-        ctx.warn(f"灵巧手停止下发（{reason}）")
-
-    ctx.on_safety_stop(on_stop)
-    try:
-        yield hand
-    finally:
-        ctx.clear_safety_stop()
-        try:
-            hand.close()
-        except Exception:                        # noqa: BLE001
-            pass

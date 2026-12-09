@@ -6,10 +6,10 @@ This guide explains how to write, debug and ship a test item. It is written for 
 
 ## Files and discovery
 
-- One test item = one `.py` file under `items/`, grouped by domain (`arm/`, `ee/`, `motor/`).
+- One test item = one `.py` file under `items/`, grouped by domain (this bench has `arm/` only).
 - `items_local/` is the field overlay: an item with the same `id` overrides `items/`, so upgrades never erase field changes.
 - Files and directories whose names start with `_` are skipped; shared code lives in `items/_common/`.
-- The host shows each script **directory as a tab** (`arm`, `ee`, `motor`, ...); tabs are derived dynamically, so moving a file to another directory moves it to that tab.
+- The host shows each script **directory as a tab** (this bench has `arm`); tabs are derived dynamically, so moving a file to another directory moves it to that tab.
 - Discovery **imports** each file, so the top level must not touch hardware, show dialogs or block.
 
 ```text
@@ -17,8 +17,7 @@ items/
   _common/bench_hw.py     # shared hardware sessions (underscore = not an item)
   arm/010_pretest.py
   arm/030_estop.py
-  ee/010_gripper_cycles.py
-  motor/010_can.py
+  arm/099_finalizer.py
 ```
 
 ## Manifest `ITEM`
@@ -100,8 +99,6 @@ with hw.arm_session(ctx, enable=True) as arm:
 | Session | SDK | Notes |
 | --- | --- | --- |
 | `arm_session(ctx, enable=True)` | litearm-python | Opens STM32, registers the e-stop callback |
-| `gripper_session(ctx)` | litegrip-python | Connects, loads calibration, enables; refuses to move uncalibrated |
-| `hand_session(ctx)` | LinkerHand SDK | Bypasses the heavy top-level `__init__` |
 
 - The end-effector IMU is not a session: `items/arm/040_direction.py` embeds the
   WitMotion USB driver and calibration math, used only by `arm.direction`.
@@ -191,4 +188,4 @@ PYTHONPATH=src python -m nexform_bench.runner.child \
 - Returning an unsupported type — the item fails, and the log names the type.
 - Using `time.sleep` for long waits — the item cannot release on stop.
 - Hard-coding thresholds — field changes belong in `criteria.yaml`.
-- Importing `litegrip` directly instead of going through `bench_hw` — you may get the stale local copy.
+- Importing `litearm` directly instead of going through `bench_hw` — you may get the stale local copy.

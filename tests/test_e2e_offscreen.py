@@ -28,7 +28,9 @@ def _pump(app, predicate, timeout=45.0, label="条件"):
     raise TimeoutError(f"等待{label}超时")
 
 
-def test_full_run_then_upload(qt_app, tmp_path):
+def test_full_run_then_upload(qt_app, tmp_path, monkeypatch):
+    # 这是框架 demo 项，不碰硬件；别让运行前后置去找真实板子。
+    monkeypatch.setenv("NEXFORM_BENCH_SKIP_LIFECYCLE", "1")
     server = MockAuthServer(REPO / "server" / "users.json",
                             tmp_path / "uploads", "127.0.0.1", 0)
     server.start()
