@@ -61,6 +61,8 @@ def _write_run_meta(path: Path, run_id: str, args, discovery, ids, criteria) -> 
     from ..paths import data_root
 
     root = data_root()
+    # 上位机可能传一份合并了界面速度/负载的运行专用配置（NEXFORM_BENCH_HW_CONFIG）。
+    hw_override = os.environ.get("NEXFORM_BENCH_HW_CONFIG", "").strip()
     meta = {
         "schema": "nexform.bench.run_meta.v1",
         "run_id": run_id,
@@ -76,7 +78,8 @@ def _write_run_meta(path: Path, run_id: str, args, discovery, ids, criteria) -> 
         "items": [discovery.specs[i].to_dict()
                   for i in ids if i in discovery.specs],
         "criteria_overrides": criteria,
-        "hardware_config": _read_yaml(root / "config" / "hardware.yaml"),
+        "hardware_config": _read_yaml(
+            hw_override or (root / "config" / "hardware.yaml")),
         "criteria_file": str(args.criteria_file or ""),
         "criteria_file_content": _read_yaml(args.criteria_file),
         "sdk_paths_env": os.environ.get("NEXFORM_BENCH_SDK_PATHS", ""),

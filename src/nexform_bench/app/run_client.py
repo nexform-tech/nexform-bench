@@ -77,7 +77,8 @@ class RunClient(QObject):
 
     # ── 启动 ────────────────────────────────────────────────────────────────
     def start(self, *, run_id: str, item_ids: list, log_dir: Path,
-              fake: bool = False, dry_run: bool = False) -> None:
+              fake: bool = False, dry_run: bool = False,
+              hardware_config: Optional[Path] = None) -> None:
         args = _module_args("--run-child", "nexform_bench.runner.child")[1:]
         args += [
             "--run-id", str(run_id),
@@ -102,6 +103,9 @@ class RunClient(QObject):
         env = QProcessEnvironment.systemEnvironment()
         env.insert("PYTHONPATH", child_env().get("PYTHONPATH", ""))
         env.insert("PYTHONUNBUFFERED", "1")
+        if hardware_config is not None:
+            # 本次运行专用的硬件配置（界面速度/负载已合并）。
+            env.insert("NEXFORM_BENCH_HW_CONFIG", str(hardware_config))
         proc.setProcessEnvironment(env)
         proc.readyReadStandardOutput.connect(self._on_stdout)
         proc.readyReadStandardError.connect(self._on_stderr)
