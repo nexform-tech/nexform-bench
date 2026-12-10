@@ -93,6 +93,9 @@ def run(ctx):
         restored = arm.movej(q0, speed=speed)
         ctx.info(f"已复位并回到起点（|Δq|="
                  f"{max(abs(a - b) for a, b in zip(restored.q, q0)):.4f} rad）")
+        # 急停/复位/回起点后 J4 可能已被自重带出软限位；下一项若直接 movej
+        # 会卡在越限位姿上直到超时。这里先把臂恢复到限内。
+        hw.ensure_inside_limits(ctx, arm)
 
     tail_eps = float(ctx.criteria("tail_eps", 0.01))
     ctx.log(f"判据 锁存：mode={state.mode} 期望 {latch_mode} 或 faulted=True → "

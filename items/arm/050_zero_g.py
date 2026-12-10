@@ -128,6 +128,16 @@ def run(ctx):
                             "ok": ok})
             if not ok:
                 failures.append(f"P{index} 最大变化 {worst:.3f}°")
+                # 零重力失败通常意味着臂已经倒下（往往还带着软限位外姿态）。
+                # 不要再在倒下的位姿上 movej 到下一个点：回零后停止，避免把
+                # 次生超时混进真正的零重力结论。
+                ctx.warn(f"[{label}] 失败，回零后停止后续点位（避免在越限位姿上继续 movej）")
+                try:
+                    arm.home()
+                    ctx.sleep(0.3)
+                except Exception as exc:         # noqa: BLE001
+                    ctx.error(f"[{label}] 回零失败：{exc.__class__.__name__}: {exc}")
+                break
 
         ctx.info("零重力点位测试结束，回零")
         arm.home()

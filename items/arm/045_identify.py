@@ -36,6 +36,8 @@ ITEM = {
         "cycles": 4,
         "full_inertia": True,
         "home_first": True,
+        "send_hz": 200,
+        "max_late_s": 0.05,
         "timeout_s": 900,
         "write_model": True,
         "write_jm": True,
@@ -247,7 +249,9 @@ def run(ctx):
     # 1. 采集 + 求解
     args = [str(tool_path), "--go", "--cycles",
             str(int(ctx.criteria("cycles", 4))),
-            "--output", str(out_dir)]
+            "--output", str(out_dir),
+            "--send-hz", str(int(ctx.criteria("send_hz", 200))),
+            "--max-late", str(float(ctx.criteria("max_late_s", 0.05)))]
     if ctx.criteria("full_inertia", True):
         args.append("--full-inertia")
     if ctx.criteria("home_first", True):
