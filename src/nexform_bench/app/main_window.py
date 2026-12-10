@@ -16,9 +16,9 @@ from typing import Dict, List, Optional
 from PyQt5.QtCore import QThread, Qt, QUrl, pyqtSignal
 from PyQt5.QtGui import QColor, QDesktopServices, QKeySequence, QTextCursor
 from PyQt5.QtWidgets import (
-    QAbstractItemView, QApplication, QHBoxLayout, QHeaderView, QLabel,
-    QLineEdit, QMainWindow, QMessageBox, QPlainTextEdit, QProgressBar,
-    QPushButton, QShortcut, QSplitter, QTabWidget, QTableWidget,
+    QAbstractItemView, QApplication, QCheckBox, QDoubleSpinBox, QHBoxLayout,
+    QHeaderView, QLabel, QLineEdit, QMainWindow, QMessageBox, QPlainTextEdit,
+    QProgressBar, QPushButton, QShortcut, QSplitter, QTabWidget, QTableWidget,
     QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
@@ -28,6 +28,11 @@ from ..maintenance import ACTIONS, read_snapshot, run_action
 from ..server.payloads import build_metadata, enqueue_identify_files
 from .fault_page import FaultPage
 from .run_client import RunClient, list_items
+from .run_settings import (
+    MASS_MAX, MASS_MIN, SPEED_MAX, SPEED_MIN,
+    hardware_config_path, read_hardware, read_ui_settings, save_ui_settings,
+    write_runtime_hardware,
+)
 
 STATUS_TEXT = {
     "pending": "待执行",
@@ -350,6 +355,58 @@ class MainWindow(QMainWindow):
         self.btn_logs.clicked.connect(self._open_run_dir)
         tools.addWidget(self.btn_logs)
         outer.addLayout(tools)
+
+        # 运行参数：运动速度 + 末端负载（质量/质心）。
+        # 开始时合并成一份运行专用 hardware.yaml 传给子进程，不动随包配置。
+        params = QHBoxLayout()
+        params.addWidget(QLabel("运动速度"))
+        self.speed_spin = QDoubleSpinBox()
+        self.speed_spin.setRange(SPEED_MIN, SPEED_MAX)
+        self.speed_spin.setSingleStep(0.05)
+        self.speed_spin.setDecimals(2)
+        self.speed_spin.setSuffix(" ×")
+        self.speed_spin.setKeyboardTracking(False)
+        self.speed_spin.setToolTip(
+            "movej 速度倍率（0.05–1.00）。回零/急停/方向/零重力等动作项都读 "
+            "arm.speed；辨识轨迹由辨识工具自己的傅里叶参数决定。"
+            "0.20 为配置文件里的默认值。")
+        params.addWidget(self.speed_spin)
+
+        params.addSpacing(18)
+        self.payload_check = QCheckBox("写入末端负载")
+        self.payload_check.setToolTip(
+            "勾选后把下面的质量/质心写进固件（0x28 item 4/5），每个测试项开始"
+            "都会写一次；不勾选 = 保持固件当前 payload 不变。")
+        self.payload_check.toggled.connect(self._on_payload_toggled)
+        params.addWidget(self.payload_check)
+        params.addWidget(QLabel("质量"))
+        self.mass_spin = QDoubleSpinBox()
+        self.mass_spin.setRange(MASS_MIN, MASS_MAX)
+        self.mass_spin.setSingleStep(0.05)
+        self.mass_spin.setDecimals(3)
+        self.mass_spin.setSuffix(" kg")
+        self.mass_spin.setKeyboardTracking(False)
+        self.mass_spin.setToolTip("末端工具（夹爪/夹具/相机）的总质量，0–20 kg。")
+        params.addWidget(self.mass_spin)
+
+        params.addSpacing(12)
+        params.addWidget(QLabel("质心"))
+        self.com_spins: List[QDoubleSpinBox] = []
+        for axis in ("x", "y", "z"):
+            spin = QDoubleSpinBox()
+            spin.setRange(-1.0, 1.0)
+            spin.setSingleStep(0.01)
+            spin.setDecimals(3)
+            spin.setKeyboardTracking(False)
+            spin.setToolTip(f"质心 {axis}（法兰坐标系，米），±1 m。")
+            spin.setPrefix(f"{axis} ")
+            spin.setFixedWidth(96)
+            self.com_spins.append(spin)
+            params.addWidget(spin)
+        params.addWidget(QLabel("m"))
+        params.addStretch(1)
+        outer.addLayout(params)
+        self._load_run_settings_ui()
 
         self.progress = QProgressBar()
         self.progress.setMaximum(1)
@@ -777,6 +834,70 @@ class MainWindow(QMainWindow):
                 and not self._is_fixed(item_id)
                 and self._group_of(item_id) == group]
 
+    # ── 运行参数：运动速度 / 末端负载 ───────────────────────────────────────
+    def _load_run_settings_ui(self) -> None:
+        """配置默认值（+ 上次界面保存值）填进控件。
+
+        调用点在 `_build_ui` 中段，此时日志控件还没建好——这里不写日志。
+        """
+        try:
+            base = read_hardware(hardware_config_path(Path(self.cfg.root)))
+        except Exception:                        # noqa: BLE001
+            base = {}
+        arm = base.get("arm") if isinstance(base.get("arm"), dict) else {}
+        ee = base.get("end_effector") if isinstance(base.get("end_effector"), dict) else {}
+        speed = arm.get("speed", 0.2)
+        mass = ee.get("mass_kg")
+        com = ee.get("com_m") or [0.0, 0.0, 0.0]
+        enabled = mass is not None
+        try:
+            saved = read_ui_settings(Path(self.cfg.write_root))
+        except Exception:                        # noqa: BLE001
+            saved = {}
+        if saved:
+            speed = saved.get("speed", speed)
+            enabled = bool(saved.get("payload_enabled", enabled))
+            if "mass" in saved:
+                mass = saved.get("mass")
+            if isinstance(saved.get("com"), (list, tuple)) and len(saved["com"]) == 3:
+                com = saved["com"]
+
+        try:
+            self.speed_spin.setValue(float(speed))
+        except (TypeError, ValueError):
+            self.speed_spin.setValue(0.2)
+        self.payload_check.setChecked(enabled)
+        try:
+            self.mass_spin.setValue(float(mass if mass is not None else 0.0))
+        except (TypeError, ValueError):
+            self.mass_spin.setValue(0.0)
+        for spin, value in zip(self.com_spins, list(com) + [0.0, 0.0, 0.0]):
+            try:
+                spin.setValue(float(value))
+            except (TypeError, ValueError):
+                spin.setValue(0.0)
+        self._on_payload_toggled()
+
+    def _on_payload_toggled(self, *_args) -> None:
+        on = bool(self.payload_check.isChecked())
+        for widget in (self.mass_spin, *self.com_spins):
+            widget.setEnabled(on)
+
+    def _collect_run_settings(self) -> dict:
+        return {
+            "speed": float(self.speed_spin.value()),
+            "payload_enabled": bool(self.payload_check.isChecked()),
+            "mass": float(self.mass_spin.value()),
+            "com": [float(spin.value()) for spin in self.com_spins],
+        }
+
+    def _save_run_settings(self) -> None:
+        try:
+            save_ui_settings(Path(self.cfg.write_root),
+                             self._collect_run_settings())
+        except OSError as exc:
+            self._append_log("warn", "框架", f"保存界面参数失败：{exc}")
+
     def _confirm_start(self, group: str, ids: List[str]) -> bool:
         """开始测试前统一提醒一次环境；各测试项不再逐项弹这个确认。"""
         if not getattr(self, "ask_start_confirmation", True):
@@ -847,6 +968,21 @@ class MainWindow(QMainWindow):
             self._append_log("error", "框架", f"无法创建运行日志：{exc}")
             self._set_busy(False)
             return
+
+        # 界面参数 → 运行专用 hardware.yaml（不动随包配置）。
+        # 写不出来就不开跑：速度/负载是安全相关参数，不能静默用旧值。
+        settings = self._collect_run_settings()
+        try:
+            self._save_run_settings()
+            hw_path = write_runtime_hardware(
+                hardware_config_path(Path(self.cfg.root)),
+                run_dir / "hardware.yaml", settings)
+        except Exception as exc:                 # noqa: BLE001
+            self._append_log("error", "框架", f"生成运行参数失败：{exc}")
+            console.close()
+            self._set_busy(False)
+            return
+
         self.run_id = run_id
         self.client_log_id = store.new_client_log_id()
         self.run_dir = run_dir
@@ -866,6 +1002,14 @@ class MainWindow(QMainWindow):
         self.progress.setFormat("%v / %m")
         self.lbl_run.setText(f"本次运行：{run_dir.parent.name} / {run_id}")
         self.lbl_run.setToolTip(str(run_dir))
+        if settings["payload_enabled"]:
+            payload = (f"{settings['mass']:.3f} kg，质心 "
+                       + " ".join(f"{v:+.3f}" for v in settings["com"]) + " m")
+        else:
+            payload = "不写入（保持固件当前 payload）"
+        self._append_log("info", "框架",
+                         f"运行参数：运动速度 {settings['speed']:.2f}×；"
+                         f"末端负载 {payload}；配置 {hw_path.name}")
 
         self.console = console
         self._console_write(
@@ -892,7 +1036,7 @@ class MainWindow(QMainWindow):
         runner.sig_finished.connect(self._on_process_finished)
         runner.sig_error.connect(self._on_runner_error)
         runner.start(run_id=run_id, item_ids=ids, log_dir=run_dir,
-                     fake=bool(self.cfg.fake))
+                     fake=bool(self.cfg.fake), hardware_config=hw_path)
 
     def _on_runner_error(self, text: str) -> None:
         self._append_log("error", "运行器", str(text))
@@ -955,8 +1099,12 @@ class MainWindow(QMainWindow):
         hw_idle = ui_idle and not bool(getattr(self.cfg, "fake", False))
         for widget in (self.btn_start, self.btn_refresh, self.btn_all,
                        self.btn_none, self.btn_up, self.btn_down,
-                       self.serial_edit):
+                       self.serial_edit, self.speed_spin,
+                       self.payload_check):
             widget.setEnabled(ui_idle)
+        # 质量/质心还受「写入末端负载」勾选控制。
+        for widget in (self.mass_spin, *self.com_spins):
+            widget.setEnabled(ui_idle and self.payload_check.isChecked())
         for widget in (self.btn_clear_faults, self.btn_reset_faults,
                        self.btn_activate, self.btn_erase):
             widget.setEnabled(hw_idle)

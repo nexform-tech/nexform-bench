@@ -189,3 +189,18 @@ def test_per_item_log_is_complete(tmp_path, env):
     assert meta["schema"] == "nexform.bench.run_meta.v1"
     assert [item["id"] for item in meta["items"]] == ["demo.hello"]
     assert "hardware_config" in meta
+
+
+def test_run_meta_records_the_effective_hardware_config(tmp_path, env):
+    """界面参数合并出的运行配置（环境变量）要记进 run_meta。"""
+    hw = tmp_path / "hardware.yaml"
+    hw.write_text("arm:\n  speed: 0.41\n", encoding="utf-8")
+    env["NEXFORM_BENCH_HW_CONFIG"] = str(hw)
+
+    log_dir = tmp_path / "run"
+    proc, _events = run_child(log_dir, [FIXTURE_ITEMS], ["demo.hello"],
+                              env, "--fake")
+    assert proc.returncode == 0, proc.stderr
+
+    meta = json.loads((log_dir / "run_meta.json").read_text(encoding="utf-8"))
+    assert meta["hardware_config"]["arm"]["speed"] == 0.41

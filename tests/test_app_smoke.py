@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import pytest
 
 
 from PyQt5.QtCore import Qt  # noqa: E402
@@ -43,6 +44,74 @@ def test_main_window_lists_demo_items(qt_app):
                if not window._is_disabled(i)
                and not window.specs[i].get("fixed")}
     assert window.checked == enabled
+
+
+def test_run_settings_widgets(qt_app, tmp_path):
+    """界面速度/末端负载：默认取配置，勾选控制质量/质心可用，收集值正确。"""
+    cfg = load_config()
+    cfg.items_allow = []
+    cfg.write_root = tmp_path
+    window = MainWindow(cfg, _session(), None)
+
+    assert window.speed_spin.value() == pytest.approx(0.2)
+    assert window.payload_check.isChecked() is False
+    assert not window.mass_spin.isEnabled()
+
+    window.payload_check.setChecked(True)
+    assert window.mass_spin.isEnabled()
+    assert window.com_spins[0].isEnabled()
+
+    window.speed_spin.setValue(0.50)
+    window.mass_spin.setValue(1.200)
+    window.com_spins[2].setValue(0.050)
+    assert window._collect_run_settings() == {
+        "speed": pytest.approx(0.50),
+        "payload_enabled": True,
+        "mass": pytest.approx(1.200),
+        "com": [pytest.approx(0.0), pytest.approx(0.0), pytest.approx(0.050)],
+    }
+
+
+def test_start_run_writes_runtime_hardware_config(qt_app, tmp_path,
+                                                  monkeypatch):
+    """开始测试时：界面值写进运行目录的 hardware.yaml 并交给子进程。"""
+    import nexform_bench.app.main_window as mw
+    import yaml
+
+    cfg = load_config()
+    cfg.items_allow = []
+    cfg.write_root = tmp_path
+    cfg.logs_dir = tmp_path / "logs"
+    window = MainWindow(cfg, _session(), None)
+    window.run_serial = "SN-TEST"
+    window.ask_start_confirmation = False
+    window.speed_spin.setValue(0.55)
+    window.payload_check.setChecked(True)
+    window.mass_spin.setValue(1.500)
+    window.com_spins[0].setValue(0.020)
+
+    captured = {}
+
+    class StubRunner:
+        def __init__(self, cfg, parent=None):
+            self.sig_event = SimpleNamespace(connect=lambda *_a: None)
+            self.sig_stderr = SimpleNamespace(connect=lambda *_a: None)
+            self.sig_finished = SimpleNamespace(connect=lambda *_a: None)
+            self.sig_error = SimpleNamespace(connect=lambda *_a: None)
+
+        def start(self, **kwargs):
+            captured.update(kwargs)
+
+    monkeypatch.setattr(mw, "RunClient", StubRunner)
+    window._start_run(["arm.pretest"])
+
+    hw_path = captured["hardware_config"]
+    assert hw_path == window.run_dir / "hardware.yaml"
+    merged = yaml.safe_load(hw_path.read_text(encoding="utf-8"))
+    assert merged["arm"]["speed"] == pytest.approx(0.55)
+    assert merged["end_effector"]["mass_kg"] == pytest.approx(1.5)
+    assert merged["end_effector"]["com_m"][0] == pytest.approx(0.02)
+    window.console.close()
 
 
 def test_order_can_be_changed(qt_app):
