@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -23,6 +24,47 @@ class _Ctx:
 
     def info(self, text):
         self.messages.append(text)
+
+    def warn(self, text):
+        self.messages.append(text)
+
+    def error(self, text):
+        self.messages.append(text)
+
+
+class _LimitArm:
+    def __init__(self, q, lo=-1.0, hi=1.0):
+        self.q = [float(v) for v in q]
+        self.lo = float(lo)
+        self.hi = float(hi)
+        self.homed = False
+
+    @property
+    def params(self):
+        return SimpleNamespace(
+            all_joint_params=lambda: [
+                SimpleNamespace(q_min=self.lo, q_max=self.hi)
+                for _ in range(7)])
+
+    def get_status_now(self, timeout=0.5):
+        return SimpleNamespace(value=SimpleNamespace(q=list(self.q)))
+
+    def home(self, *, timeout=None):
+        self.homed = True
+        self.q = [0.0] * 7
+
+
+def test_ensure_inside_limits_homes_only_when_needed():
+    inside = _LimitArm([0.0] * 7)
+    assert hw.ensure_inside_limits(_Ctx(), inside) is False
+    assert inside.homed is False
+
+    outside = _LimitArm([0.0, 0.0, 0.0, 1.5, 0.0, 0.0, 0.0])
+    ctx = _Ctx()
+    assert hw.ensure_inside_limits(ctx, outside) is True
+    assert outside.homed is True
+    assert outside.q == [0.0] * 7
+    assert any("软限位" in text for text in ctx.messages)
 
 
 def test_hardware_config_loads():

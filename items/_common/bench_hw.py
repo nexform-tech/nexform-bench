@@ -422,6 +422,35 @@ def q_of(arm, timeout: float = 1.0) -> List[float]:
     return [float(v) for v in state_of(arm, timeout=timeout).q]
 
 
+def ensure_inside_limits(ctx, arm, *, home_timeout: float = 60.0) -> bool:
+    """当前位形越过固件软限位时，先执行固件 home()（允许越限起步）。
+
+    失能后 J4 会因自重滚到软限位外；下一个 `movej` 若带着越限的起点/目标，
+    会停在原地直到超时。固件 `home()` 的软限位只约束**目标**（零位在限内），
+    允许从越限起点回到零位，所以这里用它恢复。
+    """
+    try:
+        params = arm.params.all_joint_params()
+        q = q_of(arm)
+    except Exception as exc:                     # noqa: BLE001
+        ctx.warn(f"检查软限位失败：{exc.__class__.__name__}: {exc}")
+        return False
+    if len(params) != len(q):
+        ctx.warn(f"软限位检查跳过：参数 {len(params)} 组，q {len(q)} 个")
+        return False
+    bad = []
+    for index, (param, value) in enumerate(zip(params, q), 1):
+        lo, hi = float(param.q_min), float(param.q_max)
+        if value < lo or value > hi:
+            bad.append(f"J{index}={value:+.4f}∉[{lo:+.4f},{hi:+.4f}]")
+    if not bad:
+        return False
+    ctx.warn("当前位形越过软限位，先执行固件 home()：" + "，".join(bad))
+    arm.home(timeout=home_timeout)
+    ctx.info("回零完成，继续后续动作")
+    return True
+
+
 def tcp_of(arm, timeout: float = 0.6):
     """当前 TCP 的 (x, y, z)（米）；读不到返回 None。"""
     try:
