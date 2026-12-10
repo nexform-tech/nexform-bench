@@ -42,9 +42,10 @@ ITEM = {
         "write_model": True,
         "write_jm": True,
         "write_friction": True,
-        "confirm": True,
         "readback_tol": 1e-6,
         "persist": True,
+        # 写模型/固化前必须能移动到无扭矩安全位姿；没有配置就拒绝失能烧录。
+        "require_safe_pose": True,
     },
 }
 
@@ -129,6 +130,25 @@ def _run_tool(ctx, tool_path, args, timeout: float, label: str) -> int:
     return code
 
 
+def _safe_pose(hw) -> list:
+    """烧录前要移到的无扭矩安全位姿；未配置时拒绝失能写/固化。"""
+    cfg = hw.section("identify")
+    raw = cfg.get("safe_pose")
+    if not raw:
+        raw = hw.section("arm").get("rest")
+    if not isinstance(raw, (list, tuple)) or len(raw) != 7:
+        raise RuntimeError(
+            "未配置 identify.safe_pose（或 arm.rest）7 个关节角：拒绝在未知"
+            "位姿失能写模型/固化 Flash；请先设置并在真机上验证断开力矩约 30 s 不掉")
+    try:
+        pose = [float(v) for v in raw]
+    except (TypeError, ValueError):
+        raise RuntimeError(f"identify.safe_pose 不是数值：{raw!r}") from None
+    if any(not math.isfinite(v) for v in pose):
+        raise RuntimeError(f"identify.safe_pose 含非有限值：{raw!r}")
+    return pose
+
+
 def _write_and_persist(ctx, arm, bodies, friction, jm) -> None:
     """写 RAM、读回校验、固化 Flash。失败抛 RuntimeError。"""
     from _common import bench_hw as hw
@@ -143,6 +163,24 @@ def _write_and_persist(ctx, arm, bodies, friction, jm) -> None:
             f"固件有未提交的模型 staging（mask=0x{int(status.staged_mask):03X}）")
 
     state = hw.state_of(arm)
+    if bool(ctx.criteria("require_safe_pose", True)):
+        pose = _safe_pose(hw)
+        if not state.enabled:
+            ctx.warn("臂当前失能；先使能以移动到安全位姿")
+            arm.enable()
+            ctx.sleep(0.3)
+            state = hw.state_of(arm)
+            if not state.enabled:
+                raise RuntimeError("使能失败，无法移动到安全位姿")
+        speed = float(hw.section("identify").get("safe_speed") or 0.1)
+        ctx.info("烧录前先移动到安全位姿：" +
+                 " ".join(f"{v:+.3f}" for v in pose))
+        hw.move_near(ctx, arm, pose, speed=speed, tol=0.10)
+        state = hw.state_of(arm)
+        if not state.enabled:
+            raise RuntimeError("移动到安全位姿后臂不是使能状态，拒绝失能写/固化")
+        ctx.info("已到达安全位姿")
+
     if state.enabled:
         ctx.warn("写模型需要失能整臂，机械臂可能下垂")
         arm.disable()
@@ -226,7 +264,9 @@ def run(ctx):
     if ctx.run_dir is None:
         return ctx.fail("没有运行目录，无法保存辨识结果")
 
-    out_dir = Path(ctx.run_dir) / "identify"
+    # ⚠ 必须是绝对路径：工具子进程的 cwd 是 items/arm/，相对路径会被它写到
+    # 自己目录下，而上位机随后在 run_dir 里 glob → 误报"没有生成 SN_*.yaml"。
+    out_dir = (Path(ctx.run_dir) / "identify").resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
     port = str(hw.section("arm").get("port") or "").strip()
 
@@ -296,13 +336,6 @@ def run(ctx):
     # 3. 写固件 + 固化
     written = persisted = False
     if ctx.criteria("write_model", True):
-        if ctx.criteria("confirm", True) and not ctx.confirm(
-                "将先失能整臂（可能下垂），然后写入 96 参数"
-                + ("并固化到 Flash（0x25，整扇区擦除，不可逆）"
-                   if ctx.criteria("persist", True) else "（只写 RAM）")
-                + "。确认继续？", default=False):
-            return ctx.fail("操作员取消写入；结果保留在 " + str(result))
-
         with hw.arm_session(ctx, enable=False) as arm:
             try:
                 _write_and_persist(ctx, arm, bodies, friction, jm)

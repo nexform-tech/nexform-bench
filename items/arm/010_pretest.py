@@ -46,6 +46,13 @@ def run(ctx):
         if not license_info.activated:
             return ctx.fail("设备未激活（LICENSE state=0）")
 
+        # 安装方向 = 固件的 gravity 向量（0x28 item6），零重力/重力前馈都靠它。
+        # 装向填错时零重力会朝错误方向补偿：J1 这种重力中性轴也会被转起来，
+        # 臂当场倒伏（真机 2026-12-09/12-10）。这里在**任何运动之前**拦下。
+        reason = hw.check_gravity(ctx, arm)
+        if reason:
+            return ctx.fail(reason)
+
         params = arm.params.all_joint_params()
         if len(params) != 7:
             return ctx.fail(f"关节参数只读到 {len(params)} 组，期望 7 组")

@@ -55,10 +55,11 @@ def child_cmd(log_dir: Path, items_dirs, ids, *extra) -> list:
     return cmd
 
 
-def run_child(log_dir: Path, items_dirs, ids, env, *extra, timeout=60):
+def run_child(log_dir: Path, items_dirs, ids, env, *extra, timeout=60,
+              cwd=None):
     proc = subprocess.run(child_cmd(log_dir, items_dirs, ids, *extra),
                           capture_output=True, text=True, env=env,
-                          timeout=timeout, cwd=str(REPO))
+                          timeout=timeout, cwd=str(cwd or REPO))
     events = []
     for line in (proc.stdout or "").splitlines():
         line = line.strip()

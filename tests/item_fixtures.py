@@ -25,6 +25,7 @@ HARDWARE = {
         "directions": [1, 1, 1, 1, 1, 1, 1],
         "step_rad": 0.05,
         "estop_joint": 1, "estop_motion_rad": 0.15, "estop_delay_s": 0.05,
+        "gravity": [0.0, 0.0, -9.81], "gravity_tol": 0.5,
         "rest": [0] * 7,
         "zero_g_poses": [
             [-0.901, 0.471, -0.779, -1.088, -0.158, -0.665, 0.018],

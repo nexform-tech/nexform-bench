@@ -25,6 +25,16 @@ def test_arm_session_emits_state_events(tmp_path, env):
     assert any(e.get("online") is False for e in states)
 
 
+def test_pretest_fails_on_wrong_installation_direction(tmp_path, env):
+    """固件装向与配置不符 ⇒ 在任何运动之前失败（零重力会朝错方向补偿）。"""
+    env["FAKESDK_GRAVITY"] = "0,9.81,0"
+    proc, events, _log_dir = run_with_fake_sdk(tmp_path, env, ["arm.pretest"])
+    assert proc.returncode == 0, proc.stderr
+    end = ends_by_id(events)["arm.pretest"]
+    assert end["status"] == "fail", end
+    assert "重力向量" in end["detail"]
+
+
 def test_real_items_full_logic_with_fake_sdk(tmp_path, env):
     proc, events, log_dir = run_with_fake_sdk(tmp_path, env, REAL_ITEMS)
     assert proc.returncode == 0, proc.stderr

@@ -266,6 +266,13 @@ class Arm:
     def get_ff_vec(self, item, timeout=1.0):
         return Msg(list(self._ff_vec.get(int(item), [0.0] * 7)))
 
+    def get_ff_scalar(self, item, sub=0, timeout=1.0):
+        # 0x28 item6 = gravity 向量；假臂默认正装，FAKESDK_GRAVITY 可覆盖。
+        if int(item) == 6:
+            raw = os.environ.get("FAKESDK_GRAVITY", "0,0,-9.81")
+            return Msg([float(v) for v in raw.split(",")][int(sub)])
+        return Msg(0.0)
+
     def save_params(self):
         if self._enabled:
             raise RuntimeError("ERR{0x25,0x04}: 固化需先失能")

@@ -422,6 +422,37 @@ def q_of(arm, timeout: float = 1.0) -> List[float]:
     return [float(v) for v in state_of(arm, timeout=timeout).q]
 
 
+def check_gravity(ctx, arm) -> str:
+    """校验固件安装方向（gravity 向量）与 `arm.gravity` 配置一致。
+
+    返回空串 = 通过；否则返回可直接 `ctx.fail()` 的原因。
+    零重力/重力前馈都只认固件这个向量：装向填错时零重力会朝错误方向补偿，
+    连 J1（重力中性轴）都会被转起来，臂当场倒伏。所以在任何运动之前拦。
+    """
+    cfg = section("arm")
+    raw = cfg.get("gravity")
+    if not raw:
+        return ""
+    try:
+        want = [float(v) for v in raw]
+    except (TypeError, ValueError):
+        return f"config arm.gravity 不是数值列表：{raw!r}"
+    if len(want) != 3:
+        return f"config arm.gravity 需 3 个分量，实际 {len(want)}"
+    have = [float(arm.get_ff_scalar(6, k).value) for k in range(3)]
+    tol = float(cfg.get("gravity_tol") or 0.5)
+    ctx.info("固件重力向量（安装方向）：" + " ".join(f"{v:+.3f}" for v in have)
+             + "；配置：" + " ".join(f"{v:+.3f}" for v in want))
+    diff = max(abs(a - b) for a, b in zip(have, want))
+    if diff > tol:
+        return ("固件重力向量与配置安装方向不符（最大偏差 "
+                f"{diff:.2f} m/s² > {tol:g}）：零重力会朝错误方向补偿、"
+                "臂会倒伏。请用 litearm-tool-stm32 的「安装方向」页改成实际"
+                "装向（正装 = 0,0,-9.81），或修改 config/hardware.yaml 的 "
+                "arm.gravity")
+    return ""
+
+
 def ensure_inside_limits(ctx, arm, *, home_timeout: float = 60.0) -> bool:
     """当前位形越过固件软限位时，先执行固件 home()（允许越限起步）。
 
