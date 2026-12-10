@@ -133,14 +133,14 @@ def run(ctx):
                 # 次生超时混进真正的零重力结论。
                 ctx.warn(f"[{label}] 失败，回零后停止后续点位（避免在越限位姿上继续 movej）")
                 try:
-                    arm.home()
+                    arm.home(timeout=60.0)
                     ctx.sleep(0.3)
                 except Exception as exc:         # noqa: BLE001
                     ctx.error(f"[{label}] 回零失败：{exc.__class__.__name__}: {exc}")
                 break
 
         ctx.info("零重力点位测试结束，回零")
-        arm.home()
+        arm.home(timeout=60.0)
         ctx.sleep(0.3)
 
     if failures:
