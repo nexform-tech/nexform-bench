@@ -354,7 +354,7 @@ def run(ctx):
                               f"（gap={cal.get('gap', 0):.2f}）")
             # 回到起始位形，便于后续项从已知位形开始
             try:
-                arm.movej(q0, speed=speed)
+                hw.move_near(ctx, arm, q0, speed=speed, tol=0.06)
                 _wait_settled(ctx, arm, n)
             except Exception as exc:             # noqa: BLE001
                 ctx.warn(f"收尾回 q0 失败：{exc.__class__.__name__}: {exc}")

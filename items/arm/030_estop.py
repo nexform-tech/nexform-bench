@@ -90,9 +90,10 @@ def run(ctx):
         arm.reset()
         ctx.sleep(0.3)
         arm.enable()
-        restored = arm.movej(q0, speed=speed)
+        hw.move_near(ctx, arm, q0, speed=speed, tol=0.06)
+        restored = hw.q_of(arm)
         ctx.info(f"已复位并回到起点（|Δq|="
-                 f"{max(abs(a - b) for a, b in zip(restored.q, q0)):.4f} rad）")
+                 f"{max(abs(a - b) for a, b in zip(restored, q0)):.4f} rad）")
         # 急停/复位/回起点后 J4 可能已被自重带出软限位；下一项若直接 movej
         # 会卡在越限位姿上直到超时。这里先把臂恢复到限内。
         hw.ensure_inside_limits(ctx, arm)

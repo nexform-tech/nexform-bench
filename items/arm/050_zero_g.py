@@ -77,6 +77,10 @@ def run(ctx):
     results = []
     failures = []
     with hw.arm_session(ctx, enable=True) as arm:
+        # 单独跑本项时也拦住装向错误：零重力按固件 gravity 补偿，填错会倒伏。
+        reason = hw.check_gravity(ctx, arm)
+        if reason:
+            return ctx.fail(reason)
         for index, pose in enumerate(poses, 1):
             label = f"P{index}"
             ctx.info(f"[{label}] movej 到点位："
@@ -139,8 +143,11 @@ def run(ctx):
                     ctx.error(f"[{label}] 回零失败：{exc.__class__.__name__}: {exc}")
                 break
 
-        ctx.info("零重力点位测试结束，回零")
-        arm.home(timeout=60.0)
+        if failures:
+            ctx.warn("零重力已有失败点位，跳过最终回零（避免在倒伏位姿上再次超时）")
+        else:
+            ctx.info("零重力点位测试结束，回零")
+            arm.home(timeout=60.0)
         ctx.sleep(0.3)
 
     if failures:
