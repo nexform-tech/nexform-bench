@@ -19,11 +19,13 @@ NexForm Bench 是 NexForm 产品体系的出厂测试台。操作员登录后勾
 - **动力学辨识**：`arm.identify` 调用外部 `10_identify`（路径在 `config/hardware.yaml` 的 `identify.tool`），在零重力项之前跑 96 参数辨识；结果存本次运行目录的 `identify/`，写回固件 RAM，再用 `save_params()`（0x25）固化到 Flash；`identify/SN_*.yaml` 还会作为**独立上传记录**（`schema=nexform.bench.identify.v1`，原始载荷为 YAML 的 gzip）入队；辨识参数同时作为 `identify_params` 事件写入 `events.jsonl`，随运行日志一起上传。
 - **运行前后置（激活 / 擦除授权）**：每次真实运行在第一个测试项之前调用 `tools/activation/activate.py`（读 `0x2F` → 领凭据 → `0x3F` 写入 → 回读），在所有测试项之后（**停止/急停也执行**）调用 `erase_license.py`（`0x15` 进 DFU → 擦 sector 6 → reset → 重连回读 `state == 0`）。脚本与仓库根在 `config/hardware.yaml` 的 `lifecycle` 段配置；`--fake` / `--dry-run` 不执行。擦除前会失能，臂可能下垂。界面顶栏另有「激活」「擦除」两个手动按钮（非 fake、空闲时可用），动作与前后置共用同一套脚本。
 - **末端质量/质心配置**：`config/hardware.yaml` 的 `end_effector.mass_kg` / `com_m` 在每次机械臂会话连接后写入固件（`0x28` item 4/5）；`mass_kg` 为空 = 不写，保持固件现值。
+- **运行速度**：界面「运动速度」是 movej 倍率；「轨迹回放速度」是老化/满行程的轨迹时间倍率（0.00–20.00×，1.00 = 原始时间轴，**0.00 = 自动按固件逐关节 `vel_max` 的硬件上限**）。实际运行会按固件 `vel_max` 封顶（老化轨迹默认约 4.49×），两项都在开始时写入本次运行的 `hardware.yaml`；单项 `criteria` 仍可覆盖轨迹速度。
 - **运行历史**：按日期、测试项、脚本片段、结果过滤本地台账，直接跳到运行目录。
 - **上传**：跑完先落盘；`var/outbox/pending/` 每 30 秒重传一次，成功删除，4xx 移到 `failed/`，断网下次再传。
 - **部署自检**：`--check` 检查测试项清单、SDK 来源、日志/队列目录可写性。
 
-本台架只测整臂；硬件层只用一套 SDK：`litearm-python`。
+本台架只测整臂；硬件层用 `litearm-python`，轨迹录制/回放用
+`litearm-tool-trajectory`（两者都随仓内置在 `sdk/`）。
 
 ## 安装
 
@@ -110,8 +112,8 @@ def run(ctx):
 
 硬件参数在 `config/hardware.yaml`；判据覆盖在 `config/criteria.yaml`；本工位不支持的测试项用 `config/bench.yaml` 的 `disabled_items`（glob）默认禁用，不在 `items_allow` 里的项也标为未启用。两类项都仍显示在列表里，并按脚本目录分组。
 
-三个硬件 SDK 已随仓内置在 `sdk/`；`config/hardware.yaml` 的 `sdk_paths` 指向
-这里，源码运行与独立二进制使用同一份代码。共用层在导入后断言 `__file__` 落在
+两个 SDK（`litearm-python`、`litearm-tool-trajectory`）已随仓内置在 `sdk/`；
+`config/hardware.yaml` 的 `sdk_paths` 指向这里，源码运行与独立二进制使用同一份代码。共用层在导入后断言 `__file__` 落在
 这些目录里，落错直接失败；每个测试项的运行日志会记录 SDK 实际来源。本地开发
 SDK 时可用 `NEXFORM_BENCH_SDK_PATHS` 覆盖。
 
@@ -136,7 +138,9 @@ logs/
 - **真机验证（2026-11-30）**：整臂 7 项已在真机（`Litearm1.12.3-7J`）通过。
 - **IMU**：IMU 方向检查只做了离线/假 SDK 验证，尚未上真机。
 - **独立二进制**：CI 里已构建并自检（`--check`、冻结 listing/child），但尚未接真机跑过。
-- **判据标定**：`arm.repeat` 的 `max_range_rad` 是占位值，须真机标定。
+- **判据标定**：`arm.repeat` 的 `max_range_mm` 沿用原产线 0.5 mm，须用千分表在真机标定。
+- **重复定位新流程**：基于 `litearm-tool-trajectory` 的零重力录制 + 千分表读数 +
+  原路回放已在假 SDK 下跑通，尚未真机验证。
 - **上传粒度**：一次运行一条记录；若服务端要求每项一条，需要先注册 `testItem`。
 
 ## 文档

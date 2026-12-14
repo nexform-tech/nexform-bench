@@ -78,7 +78,8 @@ class RunClient(QObject):
     # ── 启动 ────────────────────────────────────────────────────────────────
     def start(self, *, run_id: str, item_ids: list, log_dir: Path,
               fake: bool = False, dry_run: bool = False,
-              hardware_config: Optional[Path] = None) -> None:
+              hardware_config: Optional[Path] = None,
+              criteria_file: Optional[Path] = None) -> None:
         args = _module_args("--run-child", "nexform_bench.runner.child")[1:]
         args += [
             "--run-id", str(run_id),
@@ -88,9 +89,13 @@ class RunClient(QObject):
         ]
         for directory in self.cfg.items_dirs:
             args += ["--items-dir", str(directory)]
-        override = os.environ.get("NEXFORM_BENCH_CRITERIA_FILE", "")
-        criteria = (Path(override) if override
-                    else Path(self.cfg.root) / "config" / "criteria.yaml")
+        if criteria_file is not None:
+            # 本次运行专用判据（界面停稳时间已合并）。
+            criteria = Path(criteria_file)
+        else:
+            override = os.environ.get("NEXFORM_BENCH_CRITERIA_FILE", "")
+            criteria = (Path(override) if override
+                        else Path(self.cfg.root) / "config" / "criteria.yaml")
         if criteria.is_file():
             args += ["--criteria-file", str(criteria)]
         if fake:

@@ -54,6 +54,8 @@ def test_run_settings_widgets(qt_app, tmp_path):
     window = MainWindow(cfg, _session(), None)
 
     assert window.speed_spin.value() == pytest.approx(0.2)
+    assert window.trajectory_speed_spin.value() == pytest.approx(1.0)
+    assert window.hold_spin.value() == pytest.approx(10.0)
     assert window.payload_check.isChecked() is False
     assert not window.mass_spin.isEnabled()
 
@@ -62,10 +64,14 @@ def test_run_settings_widgets(qt_app, tmp_path):
     assert window.com_spins[0].isEnabled()
 
     window.speed_spin.setValue(0.50)
+    window.trajectory_speed_spin.setValue(0.60)
+    window.hold_spin.setValue(12.5)
     window.mass_spin.setValue(1.200)
     window.com_spins[2].setValue(0.050)
     assert window._collect_run_settings() == {
         "speed": pytest.approx(0.50),
+        "trajectory_speed": pytest.approx(0.60),
+        "repeat_hold_s": pytest.approx(12.5),
         "payload_enabled": True,
         "mass": pytest.approx(1.200),
         "com": [pytest.approx(0.0), pytest.approx(0.0), pytest.approx(0.050)],
@@ -86,6 +92,8 @@ def test_start_run_writes_runtime_hardware_config(qt_app, tmp_path,
     window.run_serial = "SN-TEST"
     window.ask_start_confirmation = False
     window.speed_spin.setValue(0.55)
+    window.trajectory_speed_spin.setValue(0.70)
+    window.hold_spin.setValue(12.0)
     window.payload_check.setChecked(True)
     window.mass_spin.setValue(1.500)
     window.com_spins[0].setValue(0.020)
@@ -109,8 +117,14 @@ def test_start_run_writes_runtime_hardware_config(qt_app, tmp_path,
     assert hw_path == window.run_dir / "hardware.yaml"
     merged = yaml.safe_load(hw_path.read_text(encoding="utf-8"))
     assert merged["arm"]["speed"] == pytest.approx(0.55)
+    assert merged["arm"]["trajectory_speed"] == pytest.approx(0.70)
     assert merged["end_effector"]["mass_kg"] == pytest.approx(1.5)
     assert merged["end_effector"]["com_m"][0] == pytest.approx(0.02)
+
+    criteria_path = captured["criteria_file"]
+    assert criteria_path == window.run_dir / "criteria.yaml"
+    criteria = yaml.safe_load(criteria_path.read_text(encoding="utf-8"))
+    assert criteria["arm.repeat"]["hold_s"] == pytest.approx(12.0)
     window.console.close()
 
 

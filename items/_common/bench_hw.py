@@ -492,3 +492,43 @@ def tcp_of(arm, timeout: float = 0.6):
         return None
     return [float(v) for v in value[:3]]
 
+
+def joint_velocity_limits(arm, timeout: float = 1.0) -> List[float]:
+    """读固件逐关节 `vel_max`（0x0E -> RSP_JOINT_MOTION）。
+
+    这是轨迹回放的硬件速度包络，不是 `arm.speed`（movej 倍率）。旧固件没有
+    0x0E 时会抛异常，调用方应降级到保守上限。
+    """
+    getter = getattr(getattr(arm, "params", None), "get_joint_motion", None)
+    if not callable(getter):
+        raise RuntimeError("SDK 不支持 JointParams.get_joint_motion")
+    n = int(getattr(arm, "n", 0) or 0)
+    return [float(getter(index, timeout=timeout).value.vel_max)
+            for index in range(n)]
+
+
+def trajectory_peak_dq(dqs) -> List[float]:
+    """轨迹逐关节峰值 |dq|（rad/s）。"""
+    rows = list(dqs or [])
+    if not rows:
+        return []
+    n = len(rows[0])
+    return [max(abs(float(row[i])) for row in rows) for i in range(n)]
+
+
+def trajectory_speed_cap(vel_limits, peak_dq):
+    """返回 `(最大时间倍率, 限制关节索引)`；轨迹无运动返回 None。
+
+    回放把轨迹 `dq` 乘以倍率；要不超过固件 `vel_max`，倍率上限就是
+    `min(vel_max[i] / peak_dq[i])`。
+    """
+    best = None
+    for index, (vel, peak) in enumerate(zip(vel_limits, peak_dq)):
+        peak = float(peak)
+        if peak <= 1e-6:
+            continue
+        ratio = float(vel) / peak
+        if best is None or ratio < best[0]:
+            best = (ratio, index)
+    return best
+

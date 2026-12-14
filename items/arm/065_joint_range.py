@@ -9,6 +9,10 @@
 - 跟随误差峰值与连续超限帧数；
 - 过冲（实测超出指令包络）；
 - 回放结束后的持位峰峰值。
+
+轨迹回放速度默认读运行配置 `arm.trajectory_speed`（界面「轨迹回放速度」）；
+`criteria.yaml` / `--set speed=...` 的显式值优先。`speed=0` 表示自动按固件
+逐关节 `vel_max` 的硬件上限；正数请求也会被 `vel_max` 封顶。
 """
 
 
@@ -21,7 +25,11 @@ ITEM = {
     "description": "逐关节回放教学轨迹，判跟随误差/过冲/持位抖动。",
     "timeout_s": 900,
     "criteria": {
-        "speed": 1.0,
+        # None = 用运行配置 arm.trajectory_speed（界面「轨迹回放速度」）；
+        # 显式值（criteria.yaml 或 --set speed=...）覆盖界面。
+        "speed": None,
+        # 按固件逐关节 vel_max 自动封顶；仅调试时可关掉。
+        "speed_cap": True,
         "sample_hz": 50.0,
         "hold_s": 1.0,
         "follow_err_fail_rad": 0.15,
@@ -90,7 +98,21 @@ def run(ctx):
     from _common import bench_hw as hw
     
     cfg = hw.section("arm")
-    speed = float(ctx.criteria("speed", 1.0))
+    speed_cap = bool(ctx.criteria("speed_cap", True))
+    raw_speed = ctx.criteria("speed", None)
+    if raw_speed is None:
+        raw_ui = cfg.get("trajectory_speed")
+        try:
+            requested = float(raw_ui) if raw_ui not in (None, "") else 1.0
+        except (TypeError, ValueError):
+            requested = 1.0
+        speed_source = "界面轨迹回放速度"
+    else:
+        requested = float(raw_speed)
+        speed_source = "criteria 覆盖"
+    if requested < 0:
+        return ctx.fail(f"轨迹回放速度不能为负：{requested:g}")
+    auto_speed = requested == 0.0
     hz = float(ctx.criteria("sample_hz", 50.0))
     hold_s = float(ctx.criteria("hold_s", 1.0))
     crit = {name: ctx.criteria(name) for name in (
@@ -101,9 +123,50 @@ def run(ctx):
     results = []
     failures = []
     with hw.arm_session(ctx, enable=True) as arm:
+        vel_limits = None
+        if speed_cap:
+            try:
+                vel_limits = hw.joint_velocity_limits(arm)
+            except Exception as exc:             # noqa: BLE001
+                ctx.warn(f"读不到固件 vel_max（{exc.__class__.__name__}: {exc}）；"
+                         "按保守上限 2×，实际倍率逐关节取 min(请求, 2)")
+        else:
+            ctx.warn("speed_cap=false：不按固件 vel_max 封顶（仅调试）")
+
         for joint in range(1, 8):
             traj = Trajectory(f"joint_range/traj_j{joint}.csv")
             start = traj.at(0.0)
+            speed = 1.0 if auto_speed else requested
+            requested_text = ("自动（硬件上限）" if auto_speed
+                              else f"{requested:g}×")
+            if speed_cap:
+                if vel_limits is not None:
+                    peak_dq = hw.trajectory_peak_dq(traj.dqs)
+                    cap = hw.trajectory_speed_cap(vel_limits, peak_dq)
+                    if cap is not None:
+                        cap_speed, cap_joint = cap
+                        speed = (cap_speed if auto_speed
+                                 else min(requested, cap_speed))
+                        ctx.info(
+                            f"J{joint} 轨迹回放速度：请求 {requested_text}"
+                            f"（{speed_source}），硬件上限 {cap_speed:.2f}×"
+                            f"（J{cap_joint + 1} vel_max "
+                            f"{vel_limits[cap_joint]:.3f} / 峰值 "
+                            f"{peak_dq[cap_joint]:.3f} rad/s），"
+                            f"实际 {speed:.2f}×")
+                    else:
+                        speed = 1.0 if auto_speed else requested
+                        ctx.info(f"J{joint} 轨迹回放速度：{speed:g}×"
+                                 f"（{speed_source}；轨迹无运动，未封顶）")
+                else:
+                    speed = 2.0 if auto_speed else min(requested, 2.0)
+            if not speed_cap or vel_limits is None:
+                if auto_speed and not speed_cap:
+                    ctx.warn(f"J{joint}：speed_cap=false 时 0（自动）没有硬件"
+                             "上限可依，按 1× 跑")
+                    speed = 1.0
+                ctx.info(f"J{joint} 轨迹回放速度：请求 {requested_text}"
+                         f"（{speed_source}），实际 {speed:.2f}×")
             ctx.info(f"J{joint} 轨迹 {traj.name}，{traj.duration:.2f}s；"
                      f"起始位姿 " + " ".join(f"{v:+.2f}" for v in start))
             ctx.info(f"J{joint} 摆到起始位姿")

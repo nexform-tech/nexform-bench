@@ -3,6 +3,10 @@
 
 轨迹来自产线上位机的 `traj_aging_all.csv`（约 12.5 s/轮）。
 按时长跑（默认 1200 s）或按轮数跑（`cycles > 0` 时优先）。
+
+轨迹回放速度默认读运行配置 `arm.trajectory_speed`（即界面上的「轨迹回放
+速度」）；`criteria.yaml` / `--set speed=...` 的显式值优先。`speed=0` 表示
+自动按固件逐关节 `vel_max` 的硬件上限；正数请求也会被 `vel_max` 封顶。
 """
 
 import time
@@ -18,7 +22,11 @@ ITEM = {
     "criteria": {
         "duration_s": 1200.0,     # 20 分钟；验证可 --set duration_s=60
         "cycles": 0,              # >0 时按轮数
-        "speed": 1.0,
+        # None = 用运行配置 arm.trajectory_speed（界面「轨迹回放速度」）；
+        # 显式值（criteria.yaml 或 --set speed=...）覆盖界面。
+        "speed": None,
+        # 按固件逐关节 vel_max 自动封顶；仅调试时可关掉。
+        "speed_cap": True,
         "sample_hz": 20.0,
         "log_every_s": 30.0,
         # 逐关节线圈温度上限（J1–J7）
@@ -47,31 +55,78 @@ def run(ctx):
     cfg = hw.section("arm")
     duration = float(ctx.criteria("duration_s", 1200.0))
     cycles = int(ctx.criteria("cycles", 0))
-    speed = float(ctx.criteria("speed", 1.0))
+    speed_cap = bool(ctx.criteria("speed_cap", True))
+    raw_speed = ctx.criteria("speed", None)
+    if raw_speed is None:
+        raw_ui = cfg.get("trajectory_speed")
+        try:
+            requested = float(raw_ui) if raw_ui not in (None, "") else 1.0
+        except (TypeError, ValueError):
+            requested = 1.0
+        speed_source = "界面轨迹回放速度"
+    else:
+        requested = float(raw_speed)
+        speed_source = "criteria 覆盖"
+    if requested < 0:
+        return ctx.fail(f"轨迹回放速度不能为负：{requested:g}")
+    auto_speed = requested == 0.0
     hz = float(ctx.criteria("sample_hz", 20.0))
     log_every = float(ctx.criteria("log_every_s", 30.0))
     limits = _limits(ctx)
     move_speed = float(cfg.get("speed") or 0.2)
 
     traj = Trajectory("traj_aging_all.csv")
-    one_round = max(0.1, traj.duration / max(speed, 1e-3))
-    if cycles > 0:
-        rounds_planned = cycles
-    else:
-        rounds_planned = max(1, int(duration / one_round + 0.999)) if duration > 0 else 0
-    ctx.info(f"老化：{traj.name}，{traj.duration:.2f}s/轮，"
-             f"计划 {rounds_planned} 轮（时长目标 {duration:g}s，倍率 {speed:g}）")
-
     start = traj.at(0.0)
     rounds = 0
     peak = [0.0] * 7
-    t0 = time.monotonic()
-    next_log = t0 + log_every
 
     with hw.arm_session(ctx, enable=True) as arm:
+        speed = 1.0 if auto_speed else requested
+        cap_note = ""
+        if speed_cap:
+            try:
+                vel_limits = hw.joint_velocity_limits(arm)
+                peak_dq = hw.trajectory_peak_dq(traj.dqs)
+                cap = hw.trajectory_speed_cap(vel_limits, peak_dq)
+                if cap is None:
+                    cap_note = "，轨迹无运动，未封顶"
+                    speed = 1.0 if auto_speed else requested
+                else:
+                    cap_speed, cap_joint = cap
+                    speed = cap_speed if auto_speed else min(requested, cap_speed)
+                    cap_note = (
+                        f"，硬件上限 {cap_speed:.2f}×（J{cap_joint + 1} "
+                        f"vel_max {vel_limits[cap_joint]:.3f} / "
+                        f"峰值 {peak_dq[cap_joint]:.3f} rad/s）")
+            except Exception as exc:             # noqa: BLE001
+                speed = 2.0 if auto_speed else min(requested, 2.0)
+                ctx.warn(f"读不到固件 vel_max（{exc.__class__.__name__}: {exc}）；"
+                         f"按保守上限 2×，实际 {speed:g}×")
+                cap_note = "，未读到固件 vel_max，保守上限 2×"
+        else:
+            if auto_speed:
+                ctx.warn("speed_cap=false 时 0（自动）没有硬件上限可依，按 1× 跑")
+                speed = 1.0
+            cap_note = "，speed_cap=false（不按固件 vel_max 封顶）"
+        requested_text = "自动（硬件上限）" if auto_speed else f"{requested:g}×"
+        ctx.info(f"轨迹回放速度：请求 {requested_text}（{speed_source}）"
+                 f"{cap_note}，实际 {speed:.2f}×")
+
+        one_round = max(0.1, traj.duration / max(speed, 1e-3))
+        if cycles > 0:
+            rounds_planned = cycles
+        else:
+            rounds_planned = (max(1, int(duration / one_round + 0.999))
+                              if duration > 0 else 0)
+        ctx.info(f"老化：{traj.name}，{traj.duration:.2f}s/轮，"
+                 f"计划 {rounds_planned} 轮（时长目标 {duration:g}s，"
+                 f"倍率 {speed:.2f}×）")
+
         ctx.info("摆到老化起始位姿：" + " ".join(f"{v:+.2f}" for v in start))
         hw.move_near(ctx, arm, start, speed=move_speed)
         ctx.sleep(0.5)
+        t0 = time.monotonic()
+        next_log = t0 + log_every
 
         while True:
             if cycles > 0:
@@ -138,7 +193,6 @@ if __name__ == "__main__":
 
 import bisect
 import csv
-import time
 from pathlib import Path
 from typing import List, Optional, Tuple
 

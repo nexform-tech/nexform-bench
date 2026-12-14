@@ -44,9 +44,9 @@ Expected: all tests pass and `--check` exits 0.
 - `config/hardware.yaml`: SDK paths, serial port, poses, motion amplitudes, IMU, the dynamics-identification tool, the run lifecycle (activation / license-erase) scripts, and the end-effector mass/COM.
 - `config/criteria.yaml`: field criterion overrides.
 
-`litearm-python` is vendored under `sdk/`; `sdk_paths` points there and `--check`
-asserts the imported copy. Set `NEXFORM_BENCH_SDK_PATHS` to develop against a
-local SDK checkout.
+`litearm-python` and `litearm-tool-trajectory` are vendored under `sdk/`;
+`sdk_paths` points there and `--check` asserts the imported copies. Set
+`NEXFORM_BENCH_SDK_PATHS` to develop against a local SDK checkout.
 
 ## 4. Run
 
@@ -74,7 +74,11 @@ PYTHONPATH=src python -m nexform_bench --fake
    the arm, writes the identified parameters into firmware RAM, and persists
    them to flash with `save_params()`).
 4. `arm.estop`: hand on the physical e-stop; start on J1.
-5. `arm.repeat`: fill `test_a` / `test_b` poses first.
+5. `arm.repeat`: set up a dial indicator (rigidly mounted, probe aligned with
+   the end effector). The item uses `litearm-tool-trajectory` for zero-G
+   recording and `joint_follow` playback, then judges the range of N readings
+   (default 5, limit 0.5 mm). The firmware must implement `joint_follow(0x08)`;
+   old firmware returns `ERR{0x08,0x00}`.
 6. `arm.finalizer`: home and keep enabled.
 
 Select one item at a time and confirm the area before starting.

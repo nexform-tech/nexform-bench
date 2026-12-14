@@ -11,21 +11,24 @@
 """
 from __future__ import annotations
 
-import json
 import math
 import os
 from copy import deepcopy
 from pathlib import Path
-from typing import Any, Dict, Iterable, List
+from typing import Any, Dict
 
 import yaml
 
-SETTINGS_VERSION = 1
-UI_SETTINGS_NAME = "ui_settings.json"
-
 SPEED_MIN, SPEED_MAX = 0.05, 1.0
+#: 轨迹回放是时间轴倍率（>1 也可以），和 movej 速度倍率不是同一个量。
+#: 0 = 自动按固件逐关节 vel_max 的上限；正数 = 请求倍率（运行时再封顶）。
+TRAJECTORY_SPEED_MIN, TRAJECTORY_SPEED_MAX = 0.0, 20.0
+TRAJECTORY_SPEED_DEFAULT = 1.0
 MASS_MIN, MASS_MAX = 0.0, 20.0
 COM_ABS_MAX = 1.0
+#: 重复定位：到点后停稳多久再测（arm.repeat.hold_s）。
+HOLD_MIN, HOLD_MAX = 0.5, 120.0
+HOLD_DEFAULT = 10.0
 
 
 def hardware_config_path(root: Path) -> Path:
@@ -36,8 +39,16 @@ def hardware_config_path(root: Path) -> Path:
     return Path(root) / "config" / "hardware.yaml"
 
 
-def read_hardware(path: Path) -> dict:
-    """读硬件配置；文件缺失/为空时返回空字典。"""
+def criteria_config_path(root: Path) -> Path:
+    """本次运行的判据配置文件：环境变量优先（多工位/测试）。"""
+    override = os.environ.get("NEXFORM_BENCH_CRITERIA_FILE", "").strip()
+    if override:
+        return Path(override).expanduser()
+    return Path(root) / "config" / "criteria.yaml"
+
+
+def read_criteria(path: Path) -> dict:
+    """读判据覆盖文件；缺失/为空返回空字典。"""
     path = Path(path).expanduser()
     if not path.is_file():
         return {}
@@ -46,32 +57,14 @@ def read_hardware(path: Path) -> dict:
     return data if isinstance(data, dict) else {}
 
 
-def _settings_file(write_root: Path) -> Path:
-    return Path(write_root) / "var" / UI_SETTINGS_NAME
-
-
-def read_ui_settings(write_root: Path) -> dict:
-    """读上一次界面保存的参数；坏文件按空处理（不挡启动）。"""
-    path = _settings_file(write_root)
-    try:
-        with open(path, "r", encoding="utf-8") as fh:
-            data = json.load(fh) or {}
-        return data if isinstance(data, dict) else {}
-    except (OSError, ValueError):
+def read_hardware(path: Path) -> dict:
+    """读硬件配置；文件缺失/为空时返回空字典。"""
+    path = Path(path).expanduser()
+    if not path.is_file():
         return {}
-
-
-def save_ui_settings(write_root: Path, settings: dict) -> Path:
-    """保存界面参数（先写临时文件再替换，避免半截文件）。"""
-    path = _settings_file(write_root)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    payload = {"version": SETTINGS_VERSION}
-    payload.update(settings)
-    tmp = path.with_suffix(".tmp")
-    with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump(payload, fh, ensure_ascii=False, indent=2)
-    os.replace(tmp, path)
-    return path
+    with open(path, "r", encoding="utf-8") as fh:
+        data = yaml.safe_load(fh) or {}
+    return data if isinstance(data, dict) else {}
 
 
 def _finite(name: str, value: Any) -> float:
@@ -90,6 +83,14 @@ def normalize_settings(settings: dict) -> Dict[str, Any]:
     if not SPEED_MIN <= speed <= SPEED_MAX:
         raise ValueError(
             f"运动速度需在 [{SPEED_MIN:g}, {SPEED_MAX:g}] 之间：{speed:g}")
+    trajectory_speed = _finite(
+        "轨迹回放速度",
+        settings.get("trajectory_speed", TRAJECTORY_SPEED_DEFAULT))
+    if not TRAJECTORY_SPEED_MIN <= trajectory_speed <= TRAJECTORY_SPEED_MAX:
+        raise ValueError(
+            "轨迹回放速度需在 "
+            f"[{TRAJECTORY_SPEED_MIN:g}, {TRAJECTORY_SPEED_MAX:g}] 之间"
+            f"（0 = 自动按硬件上限）：{trajectory_speed:g}")
     enabled = bool(settings.get("payload_enabled", False))
     mass = _finite("末端质量", settings.get("mass", 0.0))
     if not MASS_MIN <= mass <= MASS_MAX:
@@ -104,14 +105,22 @@ def normalize_settings(settings: dict) -> Dict[str, Any]:
         if abs(value) > COM_ABS_MAX:
             raise ValueError(
                 f"质心 {axis} 需在 ±{COM_ABS_MAX:g} m 内：{value:g}")
-    return {"speed": speed, "payload_enabled": enabled,
-            "mass": mass, "com": com}
+    repeat_hold_s = _finite(
+        "重复定位停稳时间", settings.get("repeat_hold_s", HOLD_DEFAULT))
+    if not HOLD_MIN <= repeat_hold_s <= HOLD_MAX:
+        raise ValueError(
+            "重复定位停稳时间需在 "
+            f"[{HOLD_MIN:g}, {HOLD_MAX:g}] s 之间：{repeat_hold_s:g}")
+    return {"speed": speed, "trajectory_speed": trajectory_speed,
+            "payload_enabled": enabled, "mass": mass, "com": com,
+            "repeat_hold_s": repeat_hold_s}
 
 
 def merge_hardware(base: dict, settings: dict) -> dict:
     """把界面参数合并进硬件配置，返回新字典（不改调用方的对象）。
 
     - `arm.speed`：movej 速度倍率，所有动作项都读它
+    - `arm.trajectory_speed`：轨迹回放时间倍率，老化/满行程等轨迹项读它
     - `end_effector.mass_kg/com_m`：勾选 = 写入；不勾选 = `null`（保持固件当前
       payload，测试项据此跳过 0x28）
     """
@@ -121,6 +130,7 @@ def merge_hardware(base: dict, settings: dict) -> dict:
     if not isinstance(arm, dict):
         arm = out["arm"] = {}
     arm["speed"] = values["speed"]
+    arm["trajectory_speed"] = values["trajectory_speed"]
 
     ee = out.get("end_effector")
     if not isinstance(ee, dict):
@@ -137,6 +147,34 @@ def write_runtime_hardware(base_path: Path, out_path: Path,
                            settings: dict) -> Path:
     """生成运行专用 hardware.yaml，返回其路径。"""
     merged = merge_hardware(read_hardware(base_path), settings)
+    out_path = Path(out_path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    text = yaml.safe_dump(merged, allow_unicode=True, sort_keys=False)
+    tmp = out_path.with_suffix(out_path.suffix + ".tmp")
+    with open(tmp, "w", encoding="utf-8") as fh:
+        fh.write(text)
+    os.replace(tmp, out_path)
+    return out_path
+
+
+def merge_criteria(base: dict, settings: dict) -> dict:
+    """把界面参数合并进判据覆盖，返回新字典（不改调用方）。
+
+    目前只有重复定位的停稳时间：`arm.repeat.hold_s`。其余判据保持文件原值。
+    """
+    values = normalize_settings(settings)
+    out = deepcopy(base or {})
+    repeat = out.get("arm.repeat")
+    if not isinstance(repeat, dict):
+        repeat = out["arm.repeat"] = {}
+    repeat["hold_s"] = values["repeat_hold_s"]
+    return out
+
+
+def write_runtime_criteria(base_path: Path, out_path: Path,
+                           settings: dict) -> Path:
+    """生成运行专用 criteria.yaml，返回其路径。"""
+    merged = merge_criteria(read_criteria(base_path), settings)
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     text = yaml.safe_dump(merged, allow_unicode=True, sort_keys=False)

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import time
 from pathlib import Path
 
@@ -90,7 +91,7 @@ def test_gui_full_run_with_fake_sdk(qt_app, tmp_path, monkeypatch):
     """界面 → 子进程 → 假 SDK → 台账 → 上传，整条链路跑真实测试项。"""
     import yaml
 
-    from item_fixtures import CRITERIA, FAKE_SDK, HARDWARE, REAL_ITEMS
+    from item_fixtures import CRITERIA, FAKE_SDK, HARDWARE, REAL_ITEMS, TOOL_SRC
 
     hw_config = tmp_path / "hardware.yaml"
     hw_config.write_text(yaml.safe_dump(HARDWARE, allow_unicode=True),
@@ -98,7 +99,8 @@ def test_gui_full_run_with_fake_sdk(qt_app, tmp_path, monkeypatch):
     criteria = tmp_path / "criteria.yaml"
     criteria.write_text(yaml.safe_dump(CRITERIA, allow_unicode=True),
                         encoding="utf-8")
-    monkeypatch.setenv("NEXFORM_BENCH_SDK_PATHS", str(FAKE_SDK))
+    monkeypatch.setenv("NEXFORM_BENCH_SDK_PATHS",
+                       os.pathsep.join([str(FAKE_SDK), str(TOOL_SRC)]))
     monkeypatch.setenv("NEXFORM_BENCH_HW_CONFIG", str(hw_config))
     monkeypatch.setenv("NEXFORM_BENCH_CRITERIA_FILE", str(criteria))
     monkeypatch.setenv("NEXFORM_BENCH_AUTO_CONFIRM", "1")

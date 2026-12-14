@@ -116,14 +116,42 @@ class _Executor:
             _log("info", f"{text}（{frac * 100:.0f}%）", event.get("item"))
 
     def ask(self, spec, question, *, choices=(), default=None,
-            timeout_s: float = 0.0):
+            timeout_s: float = 0.0, kind: str = "", minimum=None,
+            maximum=None, decimals=None):
+        kind = str(kind or ("choice" if choices else "confirm"))
         if self.yes:
-            value = choices[0] if choices else True
+            value = (choices[0] if choices else
+                     (default if kind == "number" else True))
             _log("warn", f"自动确认：{question} → {value!r}", spec.id)
             return value
         if not sys.stdin.isatty():
             _log("warn", f"非交互终端，取默认值：{question} → {default!r}", spec.id)
-            return default
+            return None if kind == "number" else default
+        if kind == "number":
+            while True:
+                try:
+                    raw = input(f"\n[{spec.id}] {question} "
+                                f"[默认 {default!r}，q 取消]：").strip()
+                except (EOFError, KeyboardInterrupt):
+                    raise ItemAborted("操作员中止数值输入") from None
+                if raw.lower() in ("q", "quit", "exit"):
+                    raise ItemAborted("操作员取消数值输入")
+                if not raw:
+                    number = float(default)
+                else:
+                    try:
+                        number = float(raw)
+                    except ValueError:
+                        _log("warn", f"不是数值：{raw!r}", spec.id)
+                        continue
+                if minimum is not None and number < float(minimum):
+                    _log("warn", f"数值小于下限 {minimum:g}", spec.id)
+                    continue
+                if maximum is not None and number > float(maximum):
+                    _log("warn", f"数值大于上限 {maximum:g}", spec.id)
+                    continue
+                _log("info", f"数值输入：{question} → {number!r}", spec.id)
+                return number
         if choices:
             print(f"\n[{spec.id}] {question}")
             for index, choice in enumerate(choices, 1):

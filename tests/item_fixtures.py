@@ -2,6 +2,7 @@
 """测试项全逻辑测试的共用夹具：假 SDK + 临时硬件/判据配置。"""
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import yaml
@@ -11,6 +12,7 @@ from conftest import run_child
 REPO = Path(__file__).resolve().parents[1]
 ITEMS = REPO / "items"
 FAKE_SDK = Path(__file__).resolve().parent / "fakesdk"
+TOOL_SRC = REPO / "sdk" / "litearm-tool-trajectory" / "src"
 
 REAL_ITEMS = [
     "arm.pretest", "arm.home", "arm.estop", "arm.direction",
@@ -32,8 +34,6 @@ HARDWARE = {
             [-0.836, -0.931, -0.391, -0.122, 0.724, 0.952, 0.014],
             [-0.490, 0.265, -0.768, -1.938, 0.340, -0.305, 0.243],
         ],
-        "test_a": [0.1, 0, 0, 0, 0, 0, 0],
-        "test_b": [-0.1, 0, 0, 0, 0, 0, 0],
     },
 }
 
@@ -42,7 +42,11 @@ CRITERIA = {
     "arm.estop": {"settle_s": 0.3, "tail_s": 0.3},
     "arm.zero_g": {"hold_s": 0.2, "enter_settle_s": 0.05,
                    "stop_settle_s": 0.1, "drift_fail_deg": 5.0},
-    "arm.repeat": {"cycles": 2, "settle_s": 0.05},
+    "arm.repeat": {
+        "rounds": 2, "hold_s": 0.1, "settle_s": 0.02,
+        "stop_settle_s": 0.05, "enter_settle_s": 0.02,
+        "min_span_rad": 0.0, "prompt_timeout_s": 5.0,
+    },
     "arm.can_retest": {"duration_s": 0.4, "sample_hz": 50.0},
     "arm.joint_range": {"speed": 50.0, "hold_s": 0.05,
                         "hold_window_s": 0.05, "sample_hz": 50.0},
@@ -65,7 +69,9 @@ def run_with_fake_sdk(tmp_path, env, ids, *, fails: str = "",
                         encoding="utf-8")
 
     child_env = dict(env)
-    child_env["NEXFORM_BENCH_SDK_PATHS"] = str(FAKE_SDK)
+    child_env["NEXFORM_BENCH_SDK_PATHS"] = os.pathsep.join([
+        str(FAKE_SDK), str(TOOL_SRC),
+    ])
     child_env["NEXFORM_BENCH_HW_CONFIG"] = str(hw_config)
     child_env["NEXFORM_BENCH_AUTO_CONFIRM"] = "1"
     if fails:
