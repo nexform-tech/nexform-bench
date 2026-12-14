@@ -8,7 +8,9 @@
 3. 退出零重力，回到 q0；
 4. 重复 N（默认 5）次：`movej_sync` 到 q_target，停稳 `hold_s`（默认 10 s），
    记录 TCP；再 `movej_sync` 回 q0；
-5. 按 N 次 TCP 位置的最大散布（mm）判定。
+5. 按 N 次 TCP 位置的最大散布（mm）判定；
+6. **阻塞等待操作员拆除末端水平仪**（按回车/「是」继续），拆完才允许下一项开始。
+   判据 `remove_level_prompt` 可关掉（默认为 true）。
 
 为什么用固定关节角 + `movej_sync`：每轮起点/目标完全相同，固件走 S 曲线到点，
 测到的是机械臂的重复定位精度。轨迹录制 + `joint_follow` 回放测的是流式回放
@@ -28,7 +30,8 @@ ITEM = {
     "requires": ["stm32"],
     "description": "零重力拖到目标点 → 记录关节角 → N 次 movej_sync 往返，"
                    "停稳 10 s 后按 TCP 散布判定。",
-    "timeout_s": 300,
+    # 测量本身约 1~2 min；结束后还要等操作员拆除末端水平仪，留足余量。
+    "timeout_s": 900,
     "criteria": {
         "rounds": 5,
         "home_first": True,         # 先回零再进零重力（从已知位姿开始）
@@ -44,6 +47,9 @@ ITEM = {
         # 0 = 一直等操作员按回车。**不要**加超时默认放行：操作员还扶着臂时
         # 自动往下走会突然动臂。真要兜底由本项 timeout_s 触发安全停止。
         "prompt_timeout_s": 0.0,
+        # 结束后阻塞提示拆除末端水平仪；不装水平仪的台架可在 criteria.yaml
+        # 的 arm.repeat 里设为 false。
+        "remove_level_prompt": True,
     },
 }
 
@@ -206,6 +212,15 @@ def run(ctx):
         # 收尾回初始点，保持使能（不失能）。
         ctx.info("测试结束，回到初始点")
         _move_sync(ctx, arm, q0, speed=speed, tol=tol)
+
+        # 末端还装着水平仪：拆完才允许下一项开始（阻塞，按回车继续）。
+        if bool(ctx.criteria("remove_level_prompt", True)):
+            ctx.info("重复定位测量完成：请拆除末端水平仪")
+            while not ctx.confirm(
+                    "重复定位测量完成。请先拆除末端水平仪，拆完后按回车"
+                    "（「是」）继续。",
+                    default=True, timeout_s=prompt_timeout):
+                ctx.warn("水平仪尚未拆除，请拆完后再按回车继续。")
 
     data = {"tcp_mm": points, "range_mm": round(worst, 4),
             "axis_range_mm": [round(v, 4) for v in axis],
