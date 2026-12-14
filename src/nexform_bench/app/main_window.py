@@ -13,7 +13,7 @@ from html import escape
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from PyQt5.QtCore import QThread, QTimer, Qt, QUrl, pyqtSignal
+from PyQt5.QtCore import QThread, Qt, QUrl, pyqtSignal
 from PyQt5.QtGui import QColor, QDesktopServices, QKeySequence, QTextCursor
 from PyQt5.QtWidgets import (
     QAbstractItemView, QApplication, QCheckBox, QComboBox, QDoubleSpinBox,
@@ -175,32 +175,6 @@ class LifecycleWorker(QThread):
                 self.which, False, f"{exc.__class__.__name__}: {exc}")
 
 
-class BluetoothWorker(QThread):
-    """读已配对设备 / 实测 RFCOMM 连通性，避免阻塞界面。"""
-
-    sig_done = pyqtSignal(str, object)       # action, payload
-
-    def __init__(self, action: str, mac: str = "", parent=None,
-                 channel: int = 1):
-        super().__init__(parent)
-        self.action = str(action)
-        self.mac = str(mac or "")
-        self.channel = int(channel)
-
-    def run(self) -> None:
-        try:
-            if self.action == "devices":
-                devices, detail = bt.list_paired_devices()
-                payload = {"devices": devices, "detail": detail,
-                           "adapter": bt.adapter_status()}
-            else:
-                payload = bt.probe(self.mac, channel=self.channel)
-        except Exception as exc:                 # noqa: BLE001 —— 状态检查不打断界面
-            payload = {"ok": False, "level": "error",
-                       "text": f"{exc.__class__.__name__}: {exc}"}
-        self.sig_done.emit(self.action, payload)
-
-
 class SerialLineEdit(QLineEdit):
     """机械臂编号输入框：获得焦点即全选，扫码时直接覆盖旧值。"""
 
@@ -246,8 +220,6 @@ class MainWindow(QMainWindow):
         self._snapshot_worker = None
         self._lifecycle_worker = None
         self._lifecycle_running = False
-        self._bt_worker = None
-        self._bt_running = False
         self._fault_axes: tuple = ()
         self._fault_notified = False
         #: 开始测试前统一确认一次环境（测试/自动化可置 False）。
@@ -266,8 +238,6 @@ class MainWindow(QMainWindow):
         self._build_ui()
         self._refresh_items()
         self._apply_button_state()
-        # 启动后异步读一次已配对设备；读不到也不影响任何测试项。
-        QTimer.singleShot(200, self._refresh_bluetooth_devices)
 
     # ── 界面 ────────────────────────────────────────────────────────────────
     def _build_ui(self) -> None:
@@ -1005,54 +975,22 @@ class MainWindow(QMainWindow):
             self.bt_status.setStyleSheet(f"color:{color};")
             self.bt_status.setText(str(text))
 
-    def _bluetooth_busy(self, busy: bool) -> None:
-        self._bt_running = bool(busy)
-        self._apply_button_state()
+    @staticmethod
+    def _with_wait_cursor(func):
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            return func()
+        finally:
+            QApplication.restoreOverrideCursor()
 
     def _refresh_bluetooth_devices(self) -> None:
-        worker = getattr(self, "_bt_worker", None)
-        if worker is not None and worker.isRunning():
-            return
-        self._bluetooth_busy(True)
+        """读已配对设备（bluetoothctl，最多几秒）。按钮触发，同步执行。"""
         self._set_bt_status("info", "正在读取已配对设备…")
-        worker = BluetoothWorker("devices", parent=self)
-        worker.sig_done.connect(self._on_bluetooth_result)
-        worker.finished.connect(lambda: self._bluetooth_busy(False))
-        self._bt_worker = worker
-        worker.start()
-
-    def _probe_bluetooth(self) -> None:
-        worker = getattr(self, "_bt_worker", None)
-        if worker is not None and worker.isRunning():
-            return
-        try:
-            mac = bt.normalize_mac(self.bt_combo.currentText())
-        except bt.BluetoothError as exc:
-            self._set_bt_status("error", str(exc))
-            return
-        if not mac:
-            self._set_bt_status("warn", "未填写蓝牙地址（留空 = 不用蓝牙）")
-            return
-        self._bluetooth_busy(True)
-        self._set_bt_status("info", f"正在连接 {mac}…")
-        worker = BluetoothWorker(
-            "probe", mac=mac, parent=self,
-            channel=int(getattr(self, "_bt_channel", 1)))
-        worker.sig_done.connect(self._on_bluetooth_result)
-        worker.finished.connect(lambda: self._bluetooth_busy(False))
-        self._bt_worker = worker
-        worker.start()
-
-    def _on_bluetooth_result(self, action: str, payload: object) -> None:
-        data = payload if isinstance(payload, dict) else {}
-        if action != "devices":
-            self._set_bt_status(str(data.get("level") or "error"),
-                                str(data.get("text") or ""))
-            return
+        QApplication.processEvents()
+        devices, detail = self._with_wait_cursor(bt.list_paired_devices)
+        adapter = self._with_wait_cursor(bt.adapter_status)
 
         current = self.bt_combo.currentText().strip()
-        devices = data.get("devices") or []
-        adapter = data.get("adapter") or {}
         self.bt_combo.blockSignals(True)
         self.bt_combo.clear()
         for device in devices:
@@ -1081,11 +1019,27 @@ class MainWindow(QMainWindow):
             parts.append("适配器未上电")
         if devices:
             parts.append(f"已配对 {len(devices)} 台")
-        detail = str(data.get("detail") or "")
         if detail:
-            parts.append(detail)
+            parts.append(str(detail))
         level = "ok" if (powered is True or devices) else "warn"
         self._set_bt_status(level, "；".join(parts) or "未读到蓝牙设备")
+
+    def _probe_bluetooth(self) -> None:
+        try:
+            mac = bt.normalize_mac(self.bt_combo.currentText())
+        except bt.BluetoothError as exc:
+            self._set_bt_status("error", str(exc))
+            return
+        if not mac:
+            self._set_bt_status("warn", "未填写蓝牙地址（留空 = 不用蓝牙）")
+            return
+        self._set_bt_status("info", f"正在连接 {mac}…")
+        QApplication.processEvents()
+        result = self._with_wait_cursor(
+            lambda: bt.probe(mac,
+                             channel=int(getattr(self, "_bt_channel", 1))))
+        self._set_bt_status(str(result.get("level") or "error"),
+                            str(result.get("text") or ""))
 
     def _collect_run_settings(self) -> dict:
         return {
@@ -1311,7 +1265,7 @@ class MainWindow(QMainWindow):
                        self.payload_check):
             widget.setEnabled(ui_idle)
         for widget in (self.bt_combo, self.btn_bt_refresh, self.btn_bt_probe):
-            widget.setEnabled(ui_idle and not getattr(self, "_bt_running", False))
+            widget.setEnabled(ui_idle)
         # 质量/质心还受「写入末端负载」勾选控制。
         for widget in (self.mass_spin, *self.com_spins):
             widget.setEnabled(ui_idle and self.payload_check.isChecked())
@@ -1753,8 +1707,6 @@ class MainWindow(QMainWindow):
             self._maint_worker.wait(3000)
         if self._snapshot_worker is not None and self._snapshot_worker.isRunning():
             self._snapshot_worker.wait(3000)
-        if self._bt_worker is not None and self._bt_worker.isRunning():
-            self._bt_worker.wait(5000)
         if self.console is not None:
             try:
                 self.console.close()
