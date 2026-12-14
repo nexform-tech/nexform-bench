@@ -154,10 +154,14 @@ def _lifecycle_report() -> bool:
                 continue
             try:
                 from ..production_config import load_production_config
-                from ..production_config import default_config_path
-                cfg_path = resolve_path(raw_config) if raw_config else default_config_path()
-                load_production_config(cfg_path)
-                print(f"  - {label}：进程内，云端配置 {cfg_path}（有效）")
+                if raw_config:
+                    cfg_path = resolve_path(raw_config)
+                    cfg = load_production_config(cfg_path)
+                    print(f"  - {label}：进程内，云端配置 {cfg_path}（有效）")
+                else:
+                    cfg = load_production_config()
+                    print(f"  - {label}：进程内，云端配置内置"
+                          f"（{cfg.activation_url}）")
             except Exception as exc:             # noqa: BLE001
                 print(f"  - {label}：进程内，云端配置不可用：{exc}")
                 ok = False

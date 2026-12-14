@@ -35,7 +35,8 @@ lifecycle:
     # 空 = 云端激活服务（config/production.yaml，会提交联系人信息）；
     # 填本地 lic.json 则完全离线。
     license_file: ""
-    # 空 = <数据根>/config/production.yaml；从 production.yaml.example 复制后填写。
+    # 空 = 用 activation.py 内置的激活资料（不依赖配置文件）。
+    # 填路径 = 用现场自己的 production.yaml 覆盖。
     config: ""
     # 空 = 用 arm.port / 自动探测 STM32 CDC。
     port: ""
