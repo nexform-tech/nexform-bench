@@ -26,14 +26,10 @@ ROOT = Path(__file__).resolve().parents[1]
 REPOS = {
     "litearm-python": ("https://github.com/nexform-tech/litearm-python.git",
                        "litearm"),
-    "litearm-tool-trajectory": (
-        "https://github.com/nexform-tech/litearm-tool-trajectory.git",
-        "litearm_tool_trajectory"),
 }
 #: 不随包分发的子目录（相对包目录）。
 EXCLUDE = {
     "litearm-python": {"assets", "__pycache__"},
-    "litearm-tool-trajectory": {"__pycache__"},
 }
 
 

@@ -50,10 +50,6 @@ def _tree(src: Path, dst: str, *, skip_names=()):
 
 LITEARM_SDK = Path(os.environ.get("NEXFORM_BENCH_SDK_LITEARM")
                    or ROOT / "sdk" / "litearm-python" / "src" / "litearm")
-TRAJECTORY_TOOL = Path(
-    os.environ.get("NEXFORM_BENCH_SDK_TRAJECTORY")
-    or ROOT / "sdk" / "litearm-tool-trajectory" / "src"
-    / "litearm_tool_trajectory")
 SDK_VERSIONS = os.environ.get("NEXFORM_BENCH_SDK_VERSIONS", "")
 
 datas = []
@@ -61,8 +57,6 @@ datas += _tree(ROOT / "items", "items")
 datas += _tree(ROOT / "tools" / "activation", "tools/activation")
 datas += _tree(ROOT / "assets", "assets")
 datas += _tree(LITEARM_SDK, "sdk/litearm-python/src/litearm")
-datas += _tree(TRAJECTORY_TOOL,
-               "sdk/litearm-tool-trajectory/src/litearm_tool_trajectory")
 if (ROOT / "sdk" / "README.md").is_file():
     datas.append((str(ROOT / "sdk" / "README.md"), "sdk"))
 if SDK_VERSIONS and Path(SDK_VERSIONS).is_file():

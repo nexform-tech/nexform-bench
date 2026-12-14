@@ -24,8 +24,7 @@ NexForm Bench 是 NexForm 产品体系的出厂测试台。操作员登录后勾
 - **上传**：跑完先落盘；`var/outbox/pending/` 每 30 秒重传一次，成功删除，4xx 移到 `failed/`，断网下次再传。
 - **部署自检**：`--check` 检查测试项清单、SDK 来源、日志/队列目录可写性。
 
-本台架只测整臂；硬件层用 `litearm-python`，轨迹录制/回放用
-`litearm-tool-trajectory`（两者都随仓内置在 `sdk/`）。
+本台架只测整臂；硬件层用 `litearm-python`（随仓内置在 `sdk/`）。
 
 ## 安装
 
@@ -112,7 +111,7 @@ def run(ctx):
 
 硬件参数在 `config/hardware.yaml`；判据覆盖在 `config/criteria.yaml`；本工位不支持的测试项用 `config/bench.yaml` 的 `disabled_items`（glob）默认禁用，不在 `items_allow` 里的项也标为未启用。两类项都仍显示在列表里，并按脚本目录分组。
 
-两个 SDK（`litearm-python`、`litearm-tool-trajectory`）已随仓内置在 `sdk/`；
+`litearm-python` SDK 已随仓内置在 `sdk/`；
 `config/hardware.yaml` 的 `sdk_paths` 指向这里，源码运行与独立二进制使用同一份代码。共用层在导入后断言 `__file__` 落在
 这些目录里，落错直接失败；每个测试项的运行日志会记录 SDK 实际来源。本地开发
 SDK 时可用 `NEXFORM_BENCH_SDK_PATHS` 覆盖。
@@ -138,9 +137,9 @@ logs/
 - **真机验证（2026-11-30）**：整臂 7 项已在真机（`Litearm1.12.3-7J`）通过。
 - **IMU**：IMU 方向检查只做了离线/假 SDK 验证，尚未上真机。
 - **独立二进制**：CI 里已构建并自检（`--check`、冻结 listing/child），但尚未接真机跑过。
-- **判据标定**：`arm.repeat` 的 `max_range_mm` 沿用原产线 0.5 mm，须用千分表在真机标定。
-- **重复定位新流程**：基于 `litearm-tool-trajectory` 的零重力录制 + 千分表读数 +
-  原路回放已在假 SDK 下跑通，尚未真机验证。
+- **判据标定**：`arm.repeat` 的 `max_range_mm` 沿用原产线 0.5 mm，须在真机标定。
+- **重复定位**：零重力拖到目标点 + `movej_sync` 往返已在假 SDK 下跑通，
+  尚未真机验证。
 - **上传粒度**：一次运行一条记录；若服务端要求每项一条，需要先注册 `testItem`。
 
 ## 文档

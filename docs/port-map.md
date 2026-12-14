@@ -14,7 +14,7 @@ This document maps the production-host scripts (`上位机测试项脚本/产线
 | `04_方向检查.py` | `items/arm/040_direction.py` | ✅ upgraded | Per-joint jog + crosstalk; optional end-effector IMU axis check and install calibration |
 | `05_零重力拖拽漂移.py` | `items/arm/050_zero_g.py` | ✅ | Per pose: movej → zero gravity → hold 3 s → measure each joint change; poses in `zero_g_poses` |
 | `06_关节满行程.py` | `items/arm/065_joint_range.py` | ✅ | Replays `assets/trajectories/joint_range/`; follow/overshoot/hold jitter |
-| `07_重复定位精度.py` | `items/arm/060_repeat.py` | ✅ pending HW | Zero-G teach record → zero the dial → replay the taught path N rounds |
+| `07_重复定位精度.py` | `items/arm/060_repeat.py` | ✅ pending HW | Zero-G drag to the target → N movej_sync round trips, TCP spread after settling |
 | `08_空载老化.py` | `items/arm/070_aging.py` | ✅ | Replays `traj_aging_all.csv`; temperature/faults; homes at the end |
 | `09_软限位截断.py` | `items/arm/080_soft_limit.py` | ✅ | Reads J1/J4 limits from firmware, drives past them, verifies clamping |
 
@@ -47,11 +47,10 @@ bench tests the full arm only, so they are out of scope.
 
 ## Deliberate differences
 
-- **Repeatability**: recording and playback use `litearm-tool-trajectory`
-  (zero-G recording + `joint_follow` streaming); this item adds per-round
-  dial-gauge readings and the reverse return. Each round approaches the
-  measurement point forward, holds for the reading, then returns along the same
-  path in reverse. The criterion is the range of N readings (default 5) ≤ 0.5 mm.
+- **Repeatability**: the target is recorded by dragging the arm in zero gravity,
+  then the item runs `movej_sync` round trips between the start pose and the
+  target. Each round dwells at the target before the TCP is sampled; the
+  criterion is the maximum TCP spread over N rounds (default 5) ≤ 0.5 mm.
 - **Zero gravity**: fixed poses (`zero_g_poses`): movej to each pose, enter zero gravity, hold 3 s, measure each joint change; no operator dragging.
 - **Direction**: the source jogs 30° by default; here 17.2° (`arm.step_rad:
   0.30` in `hardware.yaml`). Raise it to 0.5 for a 30° stroke. When

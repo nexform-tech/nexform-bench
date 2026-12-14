@@ -11,7 +11,6 @@
 # 导入后还会断言 __file__ 确实落在这些目录里；留空 = 用环境里装的。
 sdk_paths:
   - "sdk/litearm-python/src"
-  - "sdk/litearm-tool-trajectory/src"
 
 identify:
   # 96 参数动力学辨识工具（外部可执行）。空 = 跳过该项。
@@ -90,7 +89,7 @@ arm:
   # 允许偏差（每个分量），m/s²。超过即在前置检查里失败，不进入任何运动。
   gravity_tol: 0.5
   # 位姿；空 = 依赖它的测试项跳过。
-  # 重复定位（arm.repeat）已改为零重力拖动录制，不再需要固定 A/B 位姿。
+  # 重复定位（arm.repeat）用零重力拖到目标点后 movej_sync 往返，不需要固定 A/B 位姿。
   rest: []
 
 imu:
