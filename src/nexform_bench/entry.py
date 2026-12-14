@@ -18,6 +18,13 @@ def main(argv=None) -> int:
     if args[:1] == ["--run-listing"]:
         from .runner.listing import main as listing_main
         return listing_main(args[1:])
+    if args[:1] == ["--check-rfcomm"]:
+        # 构建自检：确认冻结产物里的解释器带 Bluetooth RFCOMM（DXL360S 方向项）。
+        import socket
+        ok = (hasattr(socket, "AF_BLUETOOTH")
+              and hasattr(socket, "BTPROTO_RFCOMM"))
+        print("rfcomm: ok" if ok else "rfcomm: missing")
+        return 0 if ok else 1
 
     from .app.main import main as app_main
     return app_main(args)

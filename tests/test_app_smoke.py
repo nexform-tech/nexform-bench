@@ -75,6 +75,7 @@ def test_run_settings_widgets(qt_app, tmp_path):
         "payload_enabled": True,
         "mass": pytest.approx(1.200),
         "com": [pytest.approx(0.0), pytest.approx(0.0), pytest.approx(0.050)],
+        "dxl_bluetooth": "49:F9:E5:CA:DB:88",
     }
 
 

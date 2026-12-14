@@ -47,6 +47,25 @@ jobs:
           python -m pip install --force-reinstall --no-deps dist/*.whl
           python -c "import nexform_bench; print(nexform_bench.__version__)"
 
+  # The frozen binary runs on this interpreter, so keep a 3.10 compatibility gate.
+  test-310:
+    name: test (3.10)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+          cache: pip
+
+      - name: Install
+        run: pip install -e ".[test]"
+
+      - name: Test
+        run: pytest
+
   # Build the frozen binary on every PR. This catches packaging regressions
   # (missing Qt plugins, SDK data, frozen child dispatch) before a tag exists.
   binary:
@@ -56,15 +75,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          cache: pip
-
+      # The DXL360S direction check needs Bluetooth RFCOMM. The python.org
+      # builds installed by setup-python are compiled without HAVE_BLUETOOTH,
+      # so the frozen binary must be built with Ubuntu's system python3.
       - name: Install build dependencies
         run: |
-          python -m pip install --upgrade pip
-          pip install -e ".[test,imu]" pyinstaller
+          sudo apt-get update
+          sudo apt-get install -y python3-venv
+          /usr/bin/python3 -m venv .build-venv
+          .build-venv/bin/python -m pip install --upgrade pip
+          .build-venv/bin/pip install -e ".[test,imu]" pyinstaller
+
+      - name: Verify RFCOMM support
+        run: |
+          .build-venv/bin/python -c "import socket; assert hasattr(socket, 'AF_BLUETOOTH'), 'no AF_BLUETOOTH'; assert hasattr(socket, 'BTPROTO_RFCOMM'), 'no BTPROTO_RFCOMM'; print('RFCOMM support OK')"
 
       - name: Build and smoke
-        run: python packaging/build.py --version 0.0.0-ci
+        run: .build-venv/bin/python packaging/build.py --version 0.0.0-ci

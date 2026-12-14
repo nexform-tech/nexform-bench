@@ -19,6 +19,8 @@ from typing import Any, Dict
 
 import yaml
 
+from .bluetooth_status import BluetoothError, normalize_mac
+
 SPEED_MIN, SPEED_MAX = 0.05, 1.0
 #: 轨迹回放是时间轴倍率（>1 也可以），和 movej 速度倍率不是同一个量。
 #: 0 = 自动按固件逐关节 vel_max 的上限；正数 = 请求倍率（运行时再封顶）。
@@ -29,6 +31,9 @@ COM_ABS_MAX = 1.0
 #: 重复定位：到点后停稳多久再测（arm.repeat.hold_s）。
 HOLD_MIN, HOLD_MAX = 0.5, 120.0
 HOLD_DEFAULT = 10.0
+#: 界面默认的 DXL360S 蓝牙地址（台架已配对的 360S40CF）。
+#: 现场在界面上改，随本次运行写进 hardware.yaml；留空 = 不用蓝牙。
+DEFAULT_DXL_BLUETOOTH = "49:F9:E5:CA:DB:88"
 
 
 def hardware_config_path(root: Path) -> Path:
@@ -111,9 +116,14 @@ def normalize_settings(settings: dict) -> Dict[str, Any]:
         raise ValueError(
             "重复定位停稳时间需在 "
             f"[{HOLD_MIN:g}, {HOLD_MAX:g}] s 之间：{repeat_hold_s:g}")
+    try:
+        dxl_bluetooth = normalize_mac(settings.get("dxl_bluetooth", ""))
+    except BluetoothError as exc:
+        raise ValueError(str(exc)) from None
     return {"speed": speed, "trajectory_speed": trajectory_speed,
             "payload_enabled": enabled, "mass": mass, "com": com,
-            "repeat_hold_s": repeat_hold_s}
+            "repeat_hold_s": repeat_hold_s,
+            "dxl_bluetooth": dxl_bluetooth}
 
 
 def merge_hardware(base: dict, settings: dict) -> dict:
@@ -123,6 +133,7 @@ def merge_hardware(base: dict, settings: dict) -> dict:
     - `arm.trajectory_speed`：轨迹回放时间倍率，老化/满行程等轨迹项读它
     - `end_effector.mass_kg/com_m`：勾选 = 写入；不勾选 = `null`（保持固件当前
       payload，测试项据此跳过 0x28）
+    - `dxl.bluetooth`：界面管理的 DXL360S 蓝牙地址（仅当本次设置里带了才覆盖）
     """
     values = normalize_settings(settings)
     out = deepcopy(base or {})
@@ -131,6 +142,12 @@ def merge_hardware(base: dict, settings: dict) -> dict:
         arm = out["arm"] = {}
     arm["speed"] = values["speed"]
     arm["trajectory_speed"] = values["trajectory_speed"]
+
+    if "dxl_bluetooth" in settings:
+        dxl = out.get("dxl")
+        if not isinstance(dxl, dict):
+            dxl = out["dxl"] = {}
+        dxl["bluetooth"] = values["dxl_bluetooth"]
 
     ee = out.get("end_effector")
     if not isinstance(ee, dict):

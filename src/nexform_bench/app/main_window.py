@@ -16,20 +16,21 @@ from typing import Dict, List, Optional
 from PyQt5.QtCore import QThread, Qt, QUrl, pyqtSignal
 from PyQt5.QtGui import QColor, QDesktopServices, QKeySequence, QTextCursor
 from PyQt5.QtWidgets import (
-    QAbstractItemView, QApplication, QCheckBox, QDoubleSpinBox, QHBoxLayout,
-    QHeaderView, QInputDialog, QLabel, QLineEdit, QMainWindow, QMessageBox,
-    QPlainTextEdit, QProgressBar, QPushButton, QShortcut, QSplitter, QTabWidget,
-    QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QAbstractItemView, QApplication, QCheckBox, QComboBox, QDoubleSpinBox,
+    QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QMainWindow,
+    QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QShortcut,
+    QSplitter, QTabWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 from ..ledger import store
 from ..maintenance import ACTIONS, read_snapshot, run_action
 
 from ..server.payloads import build_metadata, enqueue_identify_files
+from . import bluetooth_status as bt
 from .fault_page import FaultPage
 from .run_client import RunClient, list_items
 from .run_settings import (
-    HOLD_DEFAULT, HOLD_MAX, HOLD_MIN,
+    DEFAULT_DXL_BLUETOOTH, HOLD_DEFAULT, HOLD_MAX, HOLD_MIN,
     MASS_MAX, MASS_MIN, SPEED_MAX, SPEED_MIN,
     TRAJECTORY_SPEED_DEFAULT, TRAJECTORY_SPEED_MAX, TRAJECTORY_SPEED_MIN,
     criteria_config_path, hardware_config_path, read_criteria, read_hardware,
@@ -439,6 +440,31 @@ class MainWindow(QMainWindow):
         params.addWidget(QLabel("m"))
         params.addStretch(1)
         outer.addLayout(params)
+
+        # DXL360S 蓝牙：地址由界面管理，随本次运行写进 hardware.yaml。
+        bt_row = QHBoxLayout()
+        bt_row.addWidget(QLabel("DXL 蓝牙"))
+        self.bt_combo = QComboBox()
+        self.bt_combo.setEditable(True)
+        self.bt_combo.setMinimumWidth(240)
+        self.bt_combo.setToolTip(
+            "DXL360S 已配对的蓝牙地址（AA:BB:CC:DD:EE:FF）。"
+            "在系统蓝牙面板里配对后点「刷新列表」选择；留空 = 方向检查走"
+            "编码器/IMU 判据，不用蓝牙。")
+        bt_row.addWidget(self.bt_combo)
+        self.btn_bt_refresh = QPushButton("刷新列表")
+        self.btn_bt_refresh.setToolTip("读取系统里已配对的蓝牙设备（bluetoothctl）")
+        self.btn_bt_refresh.clicked.connect(self._refresh_bluetooth_devices)
+        bt_row.addWidget(self.btn_bt_refresh)
+        self.btn_bt_probe = QPushButton("测试连接")
+        self.btn_bt_probe.setToolTip("按当前地址实际连一次 RFCOMM，然后立刻断开")
+        self.btn_bt_probe.clicked.connect(self._probe_bluetooth)
+        bt_row.addWidget(self.btn_bt_probe)
+        self.bt_status = QLabel("未检测")
+        self.bt_status.setMinimumWidth(300)
+        bt_row.addWidget(self.bt_status)
+        bt_row.addStretch(1)
+        outer.addLayout(bt_row)
         self._load_run_settings_ui()
 
         self.progress = QProgressBar()
@@ -917,10 +943,103 @@ class MainWindow(QMainWindow):
                 spin.setValue(0.0)
         self._on_payload_toggled()
 
+        # 有 dxl 段的台架才用蓝牙默认地址：没有该段的旧配置/假 SDK 环境
+        # 保持为空，方向项继续走编码器/IMU 判据。
+        dxl = base.get("dxl")
+        self._bt_channel = 1
+        if isinstance(dxl, dict):
+            bt_mac = (str(dxl.get("bluetooth") or "").strip().upper()
+                      or DEFAULT_DXL_BLUETOOTH)
+            try:
+                self._bt_channel = int(dxl.get("channel") or 1)
+            except (TypeError, ValueError):
+                self._bt_channel = 1
+        else:
+            bt_mac = ""
+        self.bt_combo.clear()
+        self.bt_combo.addItem(bt_mac)
+        self.bt_combo.setCurrentText(bt_mac)
+        supported, why = bt.rfcomm_capability()
+        self._set_bt_status("ok" if supported else "error", why)
+
     def _on_payload_toggled(self, *_args) -> None:
         on = bool(self.payload_check.isChecked())
         for widget in (self.mass_spin, *self.com_spins):
             widget.setEnabled(on)
+
+    # ── DXL360S 蓝牙：管理 + 状态 ───────────────────────────────────────────
+    def _set_bt_status(self, level: str, text: str) -> None:
+        color = {"ok": "#1a7f37", "warn": "#b26a00",
+                 "error": "#c0392b", "info": "#666666"}.get(str(level), "#666666")
+        if hasattr(self, "bt_status"):
+            self.bt_status.setStyleSheet(f"color:{color};")
+            self.bt_status.setText(str(text))
+
+    @staticmethod
+    def _with_wait_cursor(func):
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            return func()
+        finally:
+            QApplication.restoreOverrideCursor()
+
+    def _refresh_bluetooth_devices(self) -> None:
+        """读已配对设备（bluetoothctl，最多几秒）。按钮触发，同步执行。"""
+        self._set_bt_status("info", "正在读取已配对设备…")
+        QApplication.processEvents()
+        devices, detail = self._with_wait_cursor(bt.list_paired_devices)
+        adapter = self._with_wait_cursor(bt.adapter_status)
+
+        current = self.bt_combo.currentText().strip()
+        self.bt_combo.blockSignals(True)
+        self.bt_combo.clear()
+        for device in devices:
+            self.bt_combo.addItem(str(device.get("mac") or ""))
+            name = str(device.get("name") or "")
+            if name:
+                self.bt_combo.setItemData(self.bt_combo.count() - 1, name,
+                                          Qt.ToolTipRole)
+        if current:
+            index = self.bt_combo.findText(current)
+            if index >= 0:
+                self.bt_combo.setCurrentIndex(index)
+            else:
+                self.bt_combo.setEditText(current)
+        elif devices:
+            self.bt_combo.setCurrentIndex(0)
+        else:
+            self.bt_combo.setEditText("")
+        self.bt_combo.blockSignals(False)
+
+        parts = []
+        powered = adapter.get("powered")
+        if powered is True:
+            parts.append("适配器已上电")
+        elif powered is False:
+            parts.append("适配器未上电")
+        if devices:
+            parts.append(f"已配对 {len(devices)} 台")
+        if detail:
+            parts.append(str(detail))
+        level = "ok" if (powered is True or devices) else "warn"
+        self._set_bt_status(level, "；".join(parts) or "未读到蓝牙设备")
+
+    def _probe_bluetooth(self) -> None:
+        try:
+            mac = bt.normalize_mac(self.bt_combo.currentText())
+        except bt.BluetoothError as exc:
+            self._set_bt_status("error", str(exc))
+            return
+        if not mac:
+            self._set_bt_status("warn", "未填写蓝牙地址（留空 = 不用蓝牙）")
+            return
+        self._set_bt_status("info", f"正在连接 {mac}…")
+        QApplication.processEvents()
+        result = self._with_wait_cursor(
+            lambda: bt.probe(mac,
+                             channel=int(getattr(self, "_bt_channel", 1))))
+        self._set_bt_status(str(result.get("level") or "error"),
+                            str(result.get("text") or ""))
 
     def _collect_run_settings(self) -> dict:
         return {
@@ -930,6 +1049,7 @@ class MainWindow(QMainWindow):
             "payload_enabled": bool(self.payload_check.isChecked()),
             "mass": float(self.mass_spin.value()),
             "com": [float(spin.value()) for spin in self.com_spins],
+            "dxl_bluetooth": self.bt_combo.currentText().strip(),
         }
 
     def _confirm_start(self, group: str, ids: List[str]) -> bool:
@@ -1047,6 +1167,7 @@ class MainWindow(QMainWindow):
                          f"运行参数：运动速度 {settings['speed']:.2f}×；"
                          f"轨迹回放 {settings['trajectory_speed']:.2f}×；"
                          f"重复定位停稳 {settings['repeat_hold_s']:.1f} s；"
+                         f"DXL 蓝牙 {settings.get('dxl_bluetooth') or '不用'}；"
                          f"末端负载 {payload}；配置 {hw_path.name}"
                          f" / {criteria_path.name}")
 
@@ -1142,6 +1263,8 @@ class MainWindow(QMainWindow):
                        self.serial_edit, self.speed_spin,
                        self.trajectory_speed_spin, self.hold_spin,
                        self.payload_check):
+            widget.setEnabled(ui_idle)
+        for widget in (self.bt_combo, self.btn_bt_refresh, self.btn_bt_probe):
             widget.setEnabled(ui_idle)
         # 质量/质心还受「写入末端负载」勾选控制。
         for widget in (self.mass_spin, *self.com_spins):
