@@ -12,10 +12,9 @@
 #   human_verdict: true      # 每轴再让操作员确认
 ##
 # arm.repeat:
-#   rounds: 5                # 千分表读数轮数
-#   max_range_mm: 0.5        # N 轮读数极差上限（mm）
-#   replay_speed: 0.5        # 回放速度倍率
-#   stable_s: 3.0            # 测量点稳定窗口（秒）
+#   rounds: 5                # movej_sync 往返轮数
+#   hold_s: 10.0             # 每轮到点后停稳多久再测（界面「停稳」也可改）
+#   max_range_mm: 0.5        # N 轮 TCP 最大散布上限（mm）
 ##
 # 轨迹类项的 speed 默认跟随界面「轨迹回放速度」（arm.trajectory_speed）；
 # 这里写显式值可覆盖界面。无论来源，运行时都会按固件逐关节 vel_max 封顶

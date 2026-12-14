@@ -2,7 +2,6 @@
 """测试项全逻辑测试的共用夹具：假 SDK + 临时硬件/判据配置。"""
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 import yaml
@@ -12,7 +11,6 @@ from conftest import run_child
 REPO = Path(__file__).resolve().parents[1]
 ITEMS = REPO / "items"
 FAKE_SDK = Path(__file__).resolve().parent / "fakesdk"
-TOOL_SRC = REPO / "sdk" / "litearm-tool-trajectory" / "src"
 
 REAL_ITEMS = [
     "arm.pretest", "arm.home", "arm.estop", "arm.direction",
@@ -69,9 +67,7 @@ def run_with_fake_sdk(tmp_path, env, ids, *, fails: str = "",
                         encoding="utf-8")
 
     child_env = dict(env)
-    child_env["NEXFORM_BENCH_SDK_PATHS"] = os.pathsep.join([
-        str(FAKE_SDK), str(TOOL_SRC),
-    ])
+    child_env["NEXFORM_BENCH_SDK_PATHS"] = str(FAKE_SDK)
     child_env["NEXFORM_BENCH_HW_CONFIG"] = str(hw_config)
     child_env["NEXFORM_BENCH_AUTO_CONFIRM"] = "1"
     if fails:

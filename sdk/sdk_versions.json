@@ -6,11 +6,6 @@
       "url": "https://github.com/nexform-tech/litearm-python.git",
       "commit": "9c1dd7996fae3833e3cdf34bbf602d048ef43f76",
       "package": "litearm"
-    },
-    "litearm-tool-trajectory": {
-      "url": "https://github.com/nexform-tech/litearm-tool-trajectory.git",
-      "commit": "f753402dbcd67a1e784ae229a6a01b432b2f7c3c",
-      "package": "litearm_tool_trajectory"
     }
   }
 }

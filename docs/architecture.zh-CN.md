@@ -21,7 +21,6 @@ NexForm Bench 是 NexForm 产品体系的出厂测试台。它让操作员登录
 | 测试项契约 `runner/manifest.py` | 一个 `.py` + `ITEM` 字典 + `run(ctx)` | 无 |
 | 测试项 `items/**` | 全部测试逻辑与硬件操作 | litearm-python |
 | 硬件会话 `items/_common/bench_hw.py` | 钉住 SDK、打开/关闭会话、注册安全回调、运行中采样 `arm_state` | litearm-python |
-| 轨迹录制/回放 `items/_common/trajectory_tool.py` | 零重力录制、`joint_follow` 回放、测量点切分与原路反向 | litearm-tool-trajectory |
 | 故障页 `app/fault_page.py` | 逐轴故障原因/处置、事件历史、清故障/复位/只读读取 | PyQt5、`maintenance.py` |
 | 台账与日志 `ledger/store.py` | `run.json` / `events.jsonl` / 单项日志 / `index.jsonl` | 本地磁盘 |
 | 服务端客户端 `server/` | 登录、建测试会话、multipart 上传、pending/failed 队列 | `litearm-production-server` API |

@@ -24,9 +24,8 @@ This repository is a clean rewrite of [`litearm-production-host`](https://github
 - **Upload**: written locally first; `var/outbox/pending/` is retried every 30 s, deleted on success, 4xx goes to `failed/`, network errors wait for the next pass.
 - **Deployment check**: `--check` validates item manifests, SDK origins and writable directories.
 
-This bench tests the arm only. The hardware layer uses `litearm-python`;
-trajectory recording/playback uses `litearm-tool-trajectory` (both are
-vendored under `sdk/`).
+This bench tests the arm only. The hardware layer uses `litearm-python`,
+vendored under `sdk/`.
 
 ## Install
 
@@ -114,9 +113,8 @@ See [Authoring test items](docs/item-authoring.md) for the full contract.
 
 Hardware parameters live in `config/hardware.yaml`; criterion overrides in `config/criteria.yaml`; items this station does not support are disabled by `disabled_items` (glob) in `config/bench.yaml`, while `items_allow` marks everything else as not enabled. Both still show in the list, grouped by script directory.
 
-The two SDKs (`litearm-python`, `litearm-tool-trajectory`) are vendored under
-`sdk/`; `sdk_paths` points there, so a source checkout and the standalone
-binary run the same code. The shared
+The `litearm-python` SDK is vendored under `sdk/`; `sdk_paths` points there, so
+a source checkout and the standalone binary run the same code. The shared
 layer asserts that the imported `__file__` is under one of those directories,
 and each item's run log records the SDK origin. `NEXFORM_BENCH_SDK_PATHS` can
 override for local SDK development.
@@ -143,10 +141,9 @@ logs/
 - **IMU**: the IMU direction check is covered offline and with the fake SDK, but has not been run on hardware yet.
 - **Standalone binary**: built and smoke-tested (`--check`, frozen listing/child) in CI, but not yet exercised against a real arm.
 - **Criterion calibration**: `arm.repeat` `max_range_mm` keeps the production
-  default of 0.5 mm until measured with the dial indicator on the real machine.
-- **Repeatability (new flow)**: `litearm-tool-trajectory` zero-G recording +
-  dial readings + reverse replay passes the fake-SDK suite; not yet validated
-  on the real arm.
+  default of 0.5 mm until measured on the real machine.
+- **Repeatability**: the zero-G drag + `movej_sync` round-trip flow passes the
+  fake-SDK suite; not yet validated on the real arm.
 - **Upload granularity**: one record per run; per-item records require registering a `testItem` on the server first.
 
 ## Documentation
