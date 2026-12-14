@@ -126,6 +126,14 @@ def smoke(exe: Path) -> None:
                               env=env, timeout=240)
         if proc.returncode != 0:
             raise SystemExit(f"打包产物自检失败（退出码 {proc.returncode}）")
+        # 冻结产物要在现场走蓝牙 DXL360S；构建解释器缺 Bluetooth 时这里必红。
+        print("+ smoke:", exe, "--check-rfcomm")
+        proc = subprocess.run([str(exe), "--check-rfcomm"],
+                              cwd=str(exe.parent), env=env, timeout=60)
+        if proc.returncode != 0:
+            raise SystemExit(
+                "打包产物不支持 Bluetooth RFCOMM；请用带 HAVE_BLUETOOTH 的 "
+                "Python 构建（CI 用 Ubuntu 系统 python3）")
 
 
 def main() -> int:

@@ -1136,7 +1136,8 @@ def _dxl_open_bluetooth(address, channel, timeout):
     if not hasattr(socket, "BTPROTO_RFCOMM"):
         raise DxlError(
             "当前 Python 不支持 RFCOMM（socket.AF_BLUETOOTH）。"
-            "请改用 dxl.port 指向系统绑定的 /dev/rfcommX 或 USB 串口")
+            "发布版需用带蓝牙支持的 Python 构建；现场可改用 dxl.port "
+            "指向系统绑定的 /dev/rfcommX 或 USB 串口")
     deadline = time.monotonic() + timeout
     while True:
         with socket.socket(socket.AF_BLUETOOTH, socket.SOCK_STREAM,

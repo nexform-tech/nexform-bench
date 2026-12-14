@@ -118,6 +118,31 @@ def test_repeat_hold_out_of_range_is_rejected():
         rs.merge_criteria({}, {"repeat_hold_s": 121})
 
 
+def test_dxl_bluetooth_is_normalized_and_merged():
+    out = rs.merge_hardware(BASE, {
+        "speed": 0.2, "payload_enabled": False,
+        "dxl_bluetooth": "49:f9:e5:ca:db:88"})
+
+    assert out["dxl"]["bluetooth"] == "49:F9:E5:CA:DB:88"
+
+
+def test_dxl_bluetooth_empty_means_no_bluetooth():
+    values = rs.normalize_settings({"speed": 0.2, "dxl_bluetooth": ""})
+    assert values["dxl_bluetooth"] == ""
+
+
+def test_dxl_bluetooth_rejects_bad_mac():
+    with pytest.raises(ValueError, match="蓝牙地址"):
+        rs.normalize_settings({"speed": 0.2, "dxl_bluetooth": "not-a-mac"})
+
+
+def test_merge_keeps_base_bluetooth_when_not_provided():
+    base = dict(BASE, dxl={"bluetooth": "AA:BB:CC:DD:EE:FF"})
+    out = rs.merge_hardware(base, {"speed": 0.2})
+
+    assert out["dxl"]["bluetooth"] == "AA:BB:CC:DD:EE:FF"
+
+
 def test_run_client_passes_hardware_config_to_child(qt_app, tmp_path,
                                                     monkeypatch):
     """界面参数必须经 NEXFORM_BENCH_HW_CONFIG 传给子进程。"""
