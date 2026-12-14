@@ -71,6 +71,28 @@ def test_production_config_normalizes_url(tmp_path):
     assert cfg.contact["name"] == "张三"
 
 
+def test_embedded_production_config_is_valid():
+    cfg = pc.embedded_production_config()
+    assert cfg.activation_url == act.PRODUCTION_ACTIVATION_URL
+    assert cfg.consent_text_version == act.CONSENT_TEXT_VERSION
+    assert act.validate_contact(dict(cfg.contact)) == cfg.contact
+
+
+def test_load_production_config_falls_back_to_embedded(monkeypatch):
+    monkeypatch.delenv(pc.ENV_CONFIG, raising=False)
+    monkeypatch.setattr(pc, "_field_config_file", lambda: None)
+
+    cfg = pc.load_production_config()
+
+    assert cfg.contact["name"] == act.EMBEDDED_CONTACT["name"]
+    assert cfg.activation_url == act.PRODUCTION_ACTIVATION_URL
+
+
+def test_explicit_missing_config_still_fails(tmp_path):
+    with pytest.raises(pc.ProductionConfigError, match="找不到"):
+        pc.load_production_config(tmp_path / "missing.yaml")
+
+
 # ── 设备侧流程 ────────────────────────────────────────────────────────────
 class _Info:
     def __init__(self, activated=False, enabled=False):

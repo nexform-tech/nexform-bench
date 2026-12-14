@@ -1,11 +1,13 @@
 # -*- coding: utf-8 -*-
-"""激活服务配置（`production.yaml`）——纯数据 + 一条无副作用的解析函数。
+"""激活服务配置 —— 内置默认值 + 可选的 `production.yaml` 覆盖。
 
-随包只带 `production.yaml.example`（全是 `REPLACE_ME` 占位符）。现场复制成
-`production.yaml` 并填写联系人后才能走云端激活；离线场景用
-`lifecycle.activation.license_file`，完全不需要这份配置。
+产物默认使用 `activation.py` 里的 `EMBEDDED_CONTACT` / `EMBEDDED_DIAGNOSTICS`，
+**不依赖任何外部配置文件**：冻结包缺 `config/production.yaml` 也能直接激活。
+现场要换联系人/服务地址时，再把 `production.yaml` 放到可写目录，或用
+`NEXFORM_BENCH_PRODUCTION_CONFIG` 显式指定；离线场景用
+`lifecycle.activation.license_file`。
 
-⚠ 加载时**拒绝占位符**：宁可直接报错，也不拿假信息去请求服务端。
+⚠ 显式指定的配置文件缺失 / 坏 YAML / 含占位符时仍然直接报错，不静默回退。
 """
 from __future__ import annotations
 
@@ -19,6 +21,8 @@ import yaml
 from .activation import (
     ACTIVATION_PATH,
     CONSENT_TEXT_VERSION,
+    EMBEDDED_CONTACT,
+    EMBEDDED_DIAGNOSTICS,
     PRODUCTION_ACTIVATION_URL,
     ActivationError,
     validate_contact,
@@ -45,30 +49,6 @@ class ProductionConfig:
     contact: Dict[str, str]
     consent_text_version: str
     diagnostics: Dict[str, str]
-
-
-def default_config_path() -> Path:
-    """现场可写的配置优先于随包只读副本。
-
-    源码运行时两者是同一个仓库根；冻结后 `_MEIPASS` 每次启动都会重新解包，
-    现场应把 `production.yaml` 放在可执行文件旁（`writable_root`），而不是包里。
-    """
-    raw = os.environ.get(ENV_CONFIG, "").strip()
-    if raw:
-        return Path(raw).expanduser()
-    try:
-        from .paths import writable_root
-        writable = Path(writable_root()) / "config" / "production.yaml"
-        if writable.is_file():
-            return writable
-    except Exception:                            # noqa: BLE001
-        pass
-    try:
-        from .paths import data_root
-        root = data_root()
-    except Exception:                            # noqa: BLE001
-        root = Path(__file__).resolve().parents[2]
-    return root / "config" / "production.yaml"
 
 
 def _require_mapping(value: Any, what: str) -> dict:
@@ -136,15 +116,19 @@ def parse_production_config(data: Any) -> ProductionConfig:
     )
 
 
-def load_production_config(path: Optional[Path] = None) -> ProductionConfig:
-    """读 `production.yaml` 并校验；缺失/坏 YAML/字段不合规都抛
-    `ProductionConfigError`，消息可直接写日志。只读，无副作用。"""
-    path = Path(path) if path is not None else default_config_path()
+def embedded_production_config() -> ProductionConfig:
+    """内置默认配置 —— 不读任何文件。"""
+    return ProductionConfig(
+        activation_url=PRODUCTION_ACTIVATION_URL,
+        contact=validate_contact(dict(EMBEDDED_CONTACT)),
+        consent_text_version=CONSENT_TEXT_VERSION,
+        diagnostics=dict(EMBEDDED_DIAGNOSTICS),
+    )
+
+
+def _read_config_file(path: Path) -> ProductionConfig:
     if not path.is_file():
-        raise ProductionConfigError(
-            f"找不到激活配置文件 {path} —— 请把 config/production.yaml.example "
-            f"复制为 config/production.yaml 并填写联系人；离线可用 "
-            f"lifecycle.activation.license_file")
+        raise ProductionConfigError(f"找不到激活配置文件 {path}")
     try:
         text = path.read_text(encoding="utf-8")
     except OSError as exc:
@@ -154,3 +138,33 @@ def load_production_config(path: Optional[Path] = None) -> ProductionConfig:
     except yaml.YAMLError as exc:
         raise ProductionConfigError(f"配置文件不是合法 YAML：{exc}") from None
     return parse_production_config(data)
+
+
+def _field_config_file() -> Optional[Path]:
+    """现场可写的覆盖文件；不存在返回 None（不是错误）。"""
+    try:
+        from .paths import writable_root
+        path = Path(writable_root()) / "config" / "production.yaml"
+    except Exception:                            # noqa: BLE001
+        return None
+    return path if path.is_file() else None
+
+
+def load_production_config(path: Optional[Path] = None) -> ProductionConfig:
+    """取激活配置。
+
+    - `path` 显式给出 / 环境变量指定 / 现场覆盖文件存在 ⇒ 读那份文件；
+    - 否则 ⇒ `embedded_production_config()`（随包内置，不依赖文件）。
+
+    显式文件缺失、坏 YAML、字段不合规都抛 `ProductionConfigError`，
+    消息可直接写日志。只读，无副作用。
+    """
+    if path is not None:
+        return _read_config_file(Path(path))
+    env = os.environ.get(ENV_CONFIG, "").strip()
+    if env:
+        return _read_config_file(Path(env).expanduser())
+    fallback = _field_config_file()
+    if fallback is not None:
+        return _read_config_file(fallback)
+    return embedded_production_config()

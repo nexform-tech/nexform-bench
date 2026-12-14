@@ -36,6 +36,27 @@ LICENSE_FORMAT = 1
 #: 同意书文案的版本号。用户同意的是**某一版文案**，将来文案改了靠它区分。
 CONSENT_TEXT_VERSION = "draft-4"
 
+#: 随包内置的注册联系人。产物默认用它，**不依赖任何外部配置文件**；
+#: 现场要换联系人/服务地址时，用 NEXFORM_BENCH_PRODUCTION_CONFIG 指向
+#: 自己的 production.yaml 覆盖（可选，不是必需）。
+EMBEDDED_CONTACT = {
+    "name": "shilei",
+    "phone": "15257982378",
+    "organization": "111111",
+    "wechatId": "",
+    "email": "3100489818@qq.com",
+    "region": "1111",
+    "industry": "",
+    "purpose": "",
+}
+
+#: 随请求上报的版本号（不采集主机名/内网地址）。
+EMBEDDED_DIAGNOSTICS = {
+    "studio": "nexform-bench",
+    "sdk": "litearm-python",
+    "firmware": "",
+}
+
 #: 一次请求的上限与超时。激活是**人等着**的动作，超时要短到操作员不会以为界面卡死。
 REQUEST_TIMEOUT_S = 10.0
 MAX_RESPONSE_BYTES = 64 * 1024
