@@ -60,6 +60,7 @@ def run(ctx):
 | `ctx.emit_event(kind, **fields)` | 发给界面的结构化事件（如硬件状态快照） |
 | `ctx.confirm(question, default=False)` | 是/否，界面弹窗 |
 | `ctx.choose(question, choices, default=None)` | 单选 |
+| `ctx.ask_number(question, default=0, minimum=..., maximum=..., decimals=3)` | 数值输入（如千分表读数）；取消/超时返回 `None` |
 | `ctx.verdict(question)` | 通过/不通过 |
 | `ctx.sleep(seconds)` | **可中断**等待；停止时抛 `ItemAborted` |
 | `ctx.check_abort()` | 主动检查是否已停止 |

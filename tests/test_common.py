@@ -67,6 +67,27 @@ def test_ensure_inside_limits_homes_only_when_needed():
     assert any("软限位" in text for text in ctx.messages)
 
 
+def test_trajectory_peak_dq_and_speed_cap():
+    dqs = [[1.0, 0.0], [0.5, 2.0]]
+    assert hw.trajectory_peak_dq(dqs) == [1.0, 2.0]
+    # J2 的 3.0 / 2.0 = 1.5 是更紧的约束。
+    assert hw.trajectory_speed_cap([6.0, 3.0], [1.0, 2.0]) == (1.5, 1)
+    assert hw.trajectory_speed_cap([6.0, 3.0], [0.0, 0.0]) is None
+
+
+def test_joint_velocity_limits_reads_firmware_values():
+    class Arm:
+        n = 2
+
+        @property
+        def params(self):
+            return SimpleNamespace(
+                get_joint_motion=lambda idx, timeout=1.0: SimpleNamespace(
+                    value=SimpleNamespace(vel_max=5.0 + idx)))
+
+    assert hw.joint_velocity_limits(Arm()) == [5.0, 6.0]
+
+
 def test_hardware_config_loads():
     cfg = hw.load_config()
     assert cfg["arm"]["estop_joint"] == 1
@@ -78,7 +99,7 @@ def test_hardware_config_loads():
 
 
 def test_missing_pose_skips_instead_of_guessing(monkeypatch):
-    # 不依赖本机 hardware.yaml 的当前内容（真机上 test_a 已填）
+    # 不依赖本机 hardware.yaml 的当前内容（test_a 只是本用例的示例键）
     monkeypatch.setitem(hw._cache, "config", {"arm": {}})
     with pytest.raises(ItemSkipped, match="test_a"):
         hw.pose("test_a", _Ctx())

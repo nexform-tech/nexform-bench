@@ -149,6 +149,59 @@ def run(ctx):
     assert proc.returncode == 0
 
 
+def test_ask_number_roundtrip(tmp_path, env):
+    items = tmp_path / "items"
+    write_item(items, "asknum.py", """
+ITEM = {"id": "t.asknum", "title": "问个数", "order": 1}
+def run(ctx):
+    value = ctx.ask_number("千分表读数", default=0.0,
+                           minimum=-1.0, maximum=1.0, decimals=3)
+    return ctx.pass_(f"读数 {value:.3f}")
+""")
+    log_dir = tmp_path / "run"
+    proc = subprocess.Popen(
+        child_cmd(log_dir, [items], ["t.asknum"]),
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL, text=True, env=env, cwd=str(REPO))
+    stream = EventStream(proc)
+    try:
+        ask = stream.wait_for(lambda e: e.get("t") == "ask", timeout=20)
+        assert ask["kind"] == "number"
+        assert ask["minimum"] == -1.0 and ask["maximum"] == 1.0
+        send(proc, {"t": "answer", "ask_id": ask["ask_id"], "value": 0.125})
+        end = stream.wait_for(lambda e: e.get("t") == "item_end", timeout=20)
+        assert end["status"] == "pass"
+        assert "0.125" in end["detail"]
+    finally:
+        proc.wait(timeout=20)
+    assert proc.returncode == 0
+
+
+def test_ask_number_cancel_returns_none(tmp_path, env):
+    items = tmp_path / "items"
+    write_item(items, "asknum_cancel.py", """
+ITEM = {"id": "t.asknum_cancel", "title": "取消读数", "order": 1}
+def run(ctx):
+    value = ctx.ask_number("千分表读数", default=0.0)
+    return ctx.pass_("取消") if value is None else ctx.fail("不该有读数")
+""")
+    log_dir = tmp_path / "run"
+    proc = subprocess.Popen(
+        child_cmd(log_dir, [items], ["t.asknum_cancel"]),
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL, text=True, env=env, cwd=str(REPO))
+    stream = EventStream(proc)
+    try:
+        ask = stream.wait_for(lambda e: e.get("t") == "ask", timeout=20)
+        send(proc, {"t": "answer", "ask_id": ask["ask_id"], "value": None})
+        end = stream.wait_for(lambda e: e.get("t") == "item_end", timeout=20)
+        assert end["status"] == "pass"
+        assert end["detail"] == "取消"
+    finally:
+        proc.wait(timeout=20)
+    assert proc.returncode == 0
+
+
 def test_manifest_error_is_reported_but_run_continues(tmp_path, env):
     items = tmp_path / "items"
     write_item(items, "good.py", """

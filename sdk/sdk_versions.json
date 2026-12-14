@@ -1,11 +1,16 @@
 {
   "schema": "nexform.sdk-versions.v1",
-  "fetched_at": "2026-12-03T09:38:28+0800",
+  "fetched_at": "2026-12-11T16:50:00+0800",
   "repos": {
     "litearm-python": {
       "url": "https://github.com/nexform-tech/litearm-python.git",
       "commit": "9c1dd7996fae3833e3cdf34bbf602d048ef43f76",
       "package": "litearm"
+    },
+    "litearm-tool-trajectory": {
+      "url": "https://github.com/nexform-tech/litearm-tool-trajectory.git",
+      "commit": "f753402dbcd67a1e784ae229a6a01b432b2f7c3c",
+      "package": "litearm_tool_trajectory"
     }
   }
 }

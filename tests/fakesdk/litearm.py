@@ -174,6 +174,22 @@ class JointParam:
         self.q_max = _QMAX[idx] if q_max is None else q_max
 
 
+class JointMotion:
+    """假 `RSP_JOINT_MOTION`：默认给足够高的 vel_max，不让封顶拖慢用例。
+
+    `FAKESDK_VEL_MAX` 可调低，用于验证"按固件 vel_max 封顶"的日志与行为。
+    """
+
+    def __init__(self, idx, vel_max=None):
+        if vel_max is None:
+            vel_max = float(os.environ.get("FAKESDK_VEL_MAX", "1000"))
+        self.idx = idx
+        self.speed_limit = vel_max
+        self.vel_max = vel_max
+        self.acc_max = 1000.0
+        self.jerk = 10000.0
+
+
 class _Params:
     """假参数区：软限位可读写。"""
 
@@ -190,6 +206,9 @@ class _Params:
         return Msg(JointParam(idx,
                               q_min=self._arm._limits[0][idx],
                               q_max=self._arm._limits[1][idx]))
+
+    def get_joint_motion(self, idx, timeout=1.0):
+        return Msg(JointMotion(idx))
 
     def set_joint_limits(self, idx, q_min, q_max):
         self._arm._limits[0][idx] = float(q_min)
@@ -223,6 +242,9 @@ class _ZeroG:
 
     def __enter__(self):
         self.arm.zero_g_active_flag = True
+        # 只在前 0.8 s 模拟"人手拖动"，之后稳定 —— 否则 3 s 稳定窗口
+        # 会看到一条永远在动的假轨迹。
+        self.arm._drag_until = time.monotonic() + 0.8
         return self.arm
 
     def __exit__(self, *exc):
@@ -250,6 +272,7 @@ class Arm:
         self._ff_vec = {}
         self.payload = None
         self.zero_g_active_flag = False
+        self._drag_until = 0.0
 
     @property
     def model(self):
@@ -324,6 +347,16 @@ class Arm:
         timer.start()
         return self.get_status_now().value
 
+    def movej_sync(self, q, speed=1.0):
+        return self.movej(q, speed=speed)
+
+    def joint_follow(self, q, dq, kp, kd):
+        """假 joint-follow：目标立即跟到（软限位内）。"""
+        self._q = [max(self._limits[0][i],
+                       min(self._limits[1][i], float(v)))
+                   for i, v in enumerate(q)]
+        self._dq = [float(v) for v in dq]
+
     def _settle(self):
         if self._mode != 6:
             self._dq = [0.0] * 7
@@ -336,6 +369,16 @@ class Arm:
         return Msg(RobotState(self._q, self._dq, self._enabled, self._mode))
 
     def get_state(self, refresh=False, **kwargs):
+        # 零重力拖动仿真：每次读缓存前进一点点，让"录制 → 回放"全流程在
+        # 假 SDK 下也能得到非零轨迹。只影响 zero_g 激活期间；其它测试项
+        # 不读这个窗口，050 的判据在 fixture 里已放宽。
+        if (self.zero_g_active_flag
+                and os.environ.get("FAKESDK_DRAG", "1") != "0"
+                and time.monotonic() < self._drag_until):
+            self._q = [min(self._limits[1][i],
+                           max(self._limits[0][i], value + 0.0025))
+                       for i, value in enumerate(self._q)]
+            self._dq = [0.125] * 7
         return self.get_status_now()
 
     def move_js(self, q, dq=None, tau_ff=None):

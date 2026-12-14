@@ -19,12 +19,14 @@ This repository is a clean rewrite of [`litearm-production-host`](https://github
 - **Dynamics identification**: `arm.identify` runs the external `10_identify` (path under `identify.tool` in `config/hardware.yaml`) before the zero-g item, stores the 96-parameter result under the run's `identify/` directory, writes it into the firmware RAM, then persists it with `save_params()` (0x25); `identify/SN_*.yaml` is also queued as a **separate upload record** (`schema=nexform.bench.identify.v1`, raw = gzip of the YAML); the identified parameters are additionally emitted as an `identify_params` event in `events.jsonl` and uploaded with the run log.
 - **Run lifecycle (activate / erase license)**: before the first item every real run calls `tools/activation/activate.py` (read `0x2F` → obtain a credential → write `0x3F` → read back); after the last item (also on stop/e-stop) it calls `erase_license.py` (`0x15` into DFU → erase sector 6 → reset → reconnect and check `state == 0`). Configure the scripts and the production-host checkout in `config/hardware.yaml` under `lifecycle`; `--fake` / `--dry-run` skip both. The erase step disables the arm first, so it can sag. The top bar also has manual **Activate** and **Erase** buttons (enabled when idle and not in fake mode) that run the same scripts.
 - **End-effector mass and COM**: `end_effector.mass_kg` / `com_m` in `config/hardware.yaml` are written to the firmware (`0x28` items 4/5) after every arm session connects. An empty `mass_kg` leaves the firmware payload unchanged.
+- **Run speeds**: the UI "motion speed" is a `movej` multiplier; "trajectory replay speed" is a time-scale for aging / joint-range playback (0.00–20.00×, 1.00 = original timeline, **0.00 = automatic hardware maximum from the firmware's per-joint `vel_max`**). At runtime it is capped by `vel_max` (the aging trajectory is limited to roughly 4.49× by default). Both are written into the per-run `hardware.yaml`; an item's explicit `criteria.speed` still overrides the replay speed.
 - **Run history**: filter the local ledger by date, item, script fragment and result; jump to the run directory.
 - **Upload**: written locally first; `var/outbox/pending/` is retried every 30 s, deleted on success, 4xx goes to `failed/`, network errors wait for the next pass.
 - **Deployment check**: `--check` validates item manifests, SDK origins and writable directories.
 
-This bench tests the arm only. The hardware layer uses exactly one SDK:
-`litearm-python`.
+This bench tests the arm only. The hardware layer uses `litearm-python`;
+trajectory recording/playback uses `litearm-tool-trajectory` (both are
+vendored under `sdk/`).
 
 ## Install
 
@@ -112,8 +114,9 @@ See [Authoring test items](docs/item-authoring.md) for the full contract.
 
 Hardware parameters live in `config/hardware.yaml`; criterion overrides in `config/criteria.yaml`; items this station does not support are disabled by `disabled_items` (glob) in `config/bench.yaml`, while `items_allow` marks everything else as not enabled. Both still show in the list, grouped by script directory.
 
-The three hardware SDKs are vendored under `sdk/`; `sdk_paths` points there,
-so a source checkout and the standalone binary run the same code. The shared
+The two SDKs (`litearm-python`, `litearm-tool-trajectory`) are vendored under
+`sdk/`; `sdk_paths` points there, so a source checkout and the standalone
+binary run the same code. The shared
 layer asserts that the imported `__file__` is under one of those directories,
 and each item's run log records the SDK origin. `NEXFORM_BENCH_SDK_PATHS` can
 override for local SDK development.
@@ -139,7 +142,11 @@ logs/
 - **Real-hardware verification (2026-11-30)**: the seven arm items pass on the real arm (`Litearm1.12.3-7J`).
 - **IMU**: the IMU direction check is covered offline and with the fake SDK, but has not been run on hardware yet.
 - **Standalone binary**: built and smoke-tested (`--check`, frozen listing/child) in CI, but not yet exercised against a real arm.
-- **Criterion calibration**: `arm.repeat` `max_range_rad` is a placeholder until measured on the real machine.
+- **Criterion calibration**: `arm.repeat` `max_range_mm` keeps the production
+  default of 0.5 mm until measured with the dial indicator on the real machine.
+- **Repeatability (new flow)**: `litearm-tool-trajectory` zero-G recording +
+  dial readings + reverse replay passes the fake-SDK suite; not yet validated
+  on the real arm.
 - **Upload granularity**: one record per run; per-item records require registering a `testItem` on the server first.
 
 ## Documentation

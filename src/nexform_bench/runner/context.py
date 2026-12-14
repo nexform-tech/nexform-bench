@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+import math
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -101,17 +102,41 @@ class ItemContext:
 
     # ── 人工交互 ────────────────────────────────────────────────────────────
     def ask(self, question: str, *, choices: Sequence[str] = (),
-            default: Any = None, timeout_s: float = 0.0) -> Any:
+            default: Any = None, timeout_s: float = 0.0,
+            kind: str = "", **extra: Any) -> Any:
         """向操作员提问。`choices` 为空时返回 bool（是/否）。
 
         测试项线程在这里等待；急停/停止时抛 `ItemAborted`，不会卡住整轮。
         """
         return self._ex.ask(
             self._spec, str(question), choices=tuple(choices),
-            default=default, timeout_s=float(timeout_s))
+            default=default, timeout_s=float(timeout_s),
+            kind=str(kind or ""), **extra)
 
-    def confirm(self, question: str, default: bool = False) -> bool:
-        return bool(self.ask(question, default=default))
+    def ask_number(self, question: str, *, default: float = 0.0,
+                   minimum: float = -1e9, maximum: float = 1e9,
+                   decimals: int = 3,
+                   timeout_s: float = 0.0) -> Optional[float]:
+        """向操作员要一个数值（如千分表读数）。
+
+        取消或超时返回 `None`，由测试项决定是重问还是判失败；绝不把"没读到"
+        静默记成 0。真正的停止/急停仍抛 `ItemAborted`（由 executor 负责）。
+        """
+        value = self._ex.ask(
+            self._spec, str(question), choices=(),
+            default=float(default), timeout_s=float(timeout_s),
+            kind="number", minimum=float(minimum), maximum=float(maximum),
+            decimals=int(decimals))
+        if value is None:
+            return None
+        number = float(value)
+        if not (math.isfinite(number) and minimum <= number <= maximum):
+            raise ValueError(f"数值超出范围 [{minimum:g}, {maximum:g}]：{number!r}")
+        return number
+
+    def confirm(self, question: str, default: bool = False, *,
+                timeout_s: float = 0.0) -> bool:
+        return bool(self.ask(question, default=default, timeout_s=timeout_s))
 
     def choose(self, question: str, choices: Sequence[str],
                default: Optional[str] = None) -> str:

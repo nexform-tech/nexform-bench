@@ -132,14 +132,19 @@ class Executor:
 
     # ── 人工问答 ────────────────────────────────────────────────────────────
     def ask(self, spec: ItemSpec, question: str, *, choices: Sequence[str] = (),
-            default: Any = None, timeout_s: float = 0.0) -> Any:
+            default: Any = None, timeout_s: float = 0.0,
+            kind: str = "", minimum: Optional[float] = None,
+            maximum: Optional[float] = None,
+            decimals: Optional[int] = None) -> Any:
         if self.aborted:
             raise ItemAborted(self._abort_reason or "已停止")
+        kind = str(kind or ("choice" if choices else "confirm"))
         auto = os.environ.get("NEXFORM_BENCH_AUTO_CONFIRM", "").strip().lower()
         if auto:
             # 仅测试用：1/yes/true = 一律同意（选择题取第一项）；其它值 = 取默认。
             if auto in ("1", "yes", "true", "on"):
-                value = choices[0] if choices else True
+                value = choices[0] if choices else (
+                    default if kind == "number" else True)
             else:
                 value = default
             self.emit({"t": "log", "level": "warn",
@@ -152,13 +157,17 @@ class Executor:
             event = threading.Event()
             entry = {"event": event, "value": default, "answered": False}
             self._asks[ask_id] = entry
-        self.emit({
+        payload = {
             "t": "ask", "item": spec.id, "script": spec.path,
             "ask_id": ask_id, "question": str(question),
             "choices": [str(x) for x in choices],
             "default": default,
-            "kind": "choice" if choices else "confirm",
-        })
+            "kind": kind,
+        }
+        if kind == "number":
+            payload.update({"minimum": minimum, "maximum": maximum,
+                            "decimals": decimals})
+        self.emit(payload)
         waited = event.wait(timeout_s if timeout_s > 0 else None)
         with self._lock:
             self._asks.pop(ask_id, None)
@@ -167,6 +176,10 @@ class Executor:
         if self.aborted:
             raise ItemAborted(self._abort_reason or "已停止")
         if not waited and not answered:
+            if kind == "number":
+                self.emit({"t": "log", "level": "warn",
+                           "text": f"数值输入超时（{timeout_s:g}s），按取消处理"})
+                return None
             self.emit({"t": "log", "level": "warn",
                        "text": f"人工确认超时（{timeout_s:g}s），取默认值 {default!r}"})
             return default

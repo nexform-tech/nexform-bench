@@ -43,8 +43,9 @@ PYTHONPATH=src python -m nexform_bench --check
 - `config/hardware.yaml`：SDK 路径、串口、位姿、动作幅度、IMU、动力学辨识工具、运行前后置（激活/擦除授权）脚本、末端质量与质心。
 - `config/criteria.yaml`：现场判据覆盖。
 
-`litearm-python` 已内置在 `sdk/`，`sdk_paths` 指向那里，`--check` 会断言实际导入的
-副本。本地开发 SDK 时可用 `NEXFORM_BENCH_SDK_PATHS` 覆盖。
+`litearm-python` 与 `litearm-tool-trajectory` 已内置在 `sdk/`，`sdk_paths`
+指向那里，`--check` 会断言实际导入的副本。本地开发 SDK 时可用
+`NEXFORM_BENCH_SDK_PATHS` 覆盖。
 
 ## 4. 运行
 
@@ -71,7 +72,10 @@ PYTHONPATH=src python -m nexform_bench --fake
    在这两项之前可跑 `arm.identify`（配置 `identify.tool`，会真实驱动机械臂，
    把辨识参数写回固件，并经 `save_params()` 固化到 Flash）。
 4. `arm.estop`：手放物理急停，先在 J1 上做。
-5. `arm.repeat`：先填 `test_a` / `test_b` 位姿。
+5. `arm.repeat`：准备千分表（刚性固定、测头对准末端）。本项用
+   `litearm-tool-trajectory` 做零重力录制 + `joint_follow` 回放，再按 N 轮
+   千分表读数极差判定；默认 5 轮、上限 0.5 mm。固件必须支持
+   `joint_follow(0x08)`，旧固件会回 `ERR{0x08,0x00}`。
 6. `arm.finalizer`：回零并保持使能。
 
 每次只勾一个测试项，确认现场后再开始。

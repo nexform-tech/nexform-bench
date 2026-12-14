@@ -10,3 +10,17 @@
 # arm.direction:
 #   imu_calibrate: true      # 只跑一次安装标定
 #   human_verdict: true      # 每轴再让操作员确认
+##
+# arm.repeat:
+#   rounds: 5                # 千分表读数轮数
+#   max_range_mm: 0.5        # N 轮读数极差上限（mm）
+#   replay_speed: 0.5        # 回放速度倍率
+#   stable_s: 3.0            # 测量点稳定窗口（秒）
+##
+# 轨迹类项的 speed 默认跟随界面「轨迹回放速度」（arm.trajectory_speed）；
+# 这里写显式值可覆盖界面。无论来源，运行时都会按固件逐关节 vel_max 封顶
+# （speed_cap: false 可关闭封顶，仅限调试）。0 = 自动按硬件上限。
+# arm.aging:
+#   speed: 0.5               # 1.0 = 原始时间轴；0 = 硬件上限；上限见 vel_max
+# arm.joint_range:
+#   speed: 0.5

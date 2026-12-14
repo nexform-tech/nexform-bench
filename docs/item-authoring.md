@@ -60,6 +60,7 @@ Return values:
 | `ctx.emit_event(kind, **fields)` | Structured event for the host (e.g. hardware state snapshots) |
 | `ctx.confirm(question, default=False)` | Yes/no dialog in the host |
 | `ctx.choose(question, choices, default=None)` | Single choice |
+| `ctx.ask_number(question, default=0, minimum=..., maximum=..., decimals=3)` | Numeric input (e.g. dial reading); cancel/timeout returns `None` |
 | `ctx.verdict(question)` | Pass/fail |
 | `ctx.sleep(seconds)` | **Interruptible** sleep; raises `ItemAborted` on stop |
 | `ctx.check_abort()` | Explicitly check for stop |

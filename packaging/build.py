@@ -71,6 +71,9 @@ def prepare_sdks() -> dict:
     versions = fetch_latest(SDK_CACHE)
     os.environ["NEXFORM_BENCH_SDK_LITEARM"] = str(
         SDK_CACHE / "litearm-python" / "src" / "litearm")
+    os.environ["NEXFORM_BENCH_SDK_TRAJECTORY"] = str(
+        SDK_CACHE / "litearm-tool-trajectory" / "src"
+        / "litearm_tool_trajectory")
     os.environ["NEXFORM_BENCH_SDK_VERSIONS"] = str(
         SDK_CACHE / "sdk_versions.json")
     return versions
@@ -86,6 +89,12 @@ def check_inputs() -> None:
                 or ROOT / "sdk" / "litearm-python" / "src" / "litearm")
     if not path.is_dir():
         raise SystemExit(f"缺少 SDK：{path}")
+    trajectory = Path(
+        os.environ.get("NEXFORM_BENCH_SDK_TRAJECTORY")
+        or ROOT / "sdk" / "litearm-tool-trajectory" / "src"
+        / "litearm_tool_trajectory")
+    if not trajectory.is_dir():
+        raise SystemExit(f"缺少轨迹工具：{trajectory}")
     for name in ("activate.py", "erase_license.py"):
         script = ROOT / "tools" / "activation" / name
         if not script.is_file():
@@ -114,6 +123,7 @@ def smoke(exe: Path) -> None:
         hw.write_text(
             "sdk_paths:\n"
             "  - sdk/litearm-python/src\n"
+            "  - sdk/litearm-tool-trajectory/src\n"
             "arm:\n"
             "  port: /dev/null\n",
             encoding="utf-8")
