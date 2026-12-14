@@ -102,3 +102,14 @@ imu:
   cal_file: "var/imu_mount.json"
   # 标定姿态（7 轴角度，单位度）。只在 --set imu_calibrate=true 时使用。
   cal_q_deg: "0,15,15,-15,15,10,15"
+
+dxl:
+  # DXL360S 倾角仪 —— 方向检查的「全关节差值符号对」模式。
+  # port 与 bluetooth 都留空 = 不用 DXL，方向检查走编码器/IMU 判据。
+  # port 填 USB 串口（如 /dev/ttyUSB0）或系统绑定的 /dev/rfcomm0。
+  # bluetooth 填已配对设备的 MAC，走 RFCOMM（需要解释器支持 AF_BLUETOOTH）。
+  # 两者只能填一个。
+  port: ""
+  bluetooth: "49:F9:E5:CA:DB:88"   # 台架已配对的 DXL360S（360S40CF）
+  channel: 1
+  timeout_s: 3.0
