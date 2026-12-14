@@ -11,6 +11,9 @@ dependencies = [
   "PyQt5==5.15.11",
   "PyYAML>=6.0",
   "pyserial>=3.4",
+  # 擦除授权扇区：DFU 走 pyusb，libusb-package 自带 libusb，避免依赖目标机。
+  "pyusb>=1.2",
+  "libusb-package>=1.0.26",
 ]
 
 [project.optional-dependencies]

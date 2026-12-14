@@ -141,6 +141,45 @@ def _lifecycle_report() -> bool:
             print(f"  - {label}：未启用")
             continue
         raw_script = str(section.get("script") or "").strip()
+        if key == "activation" and not raw_script:
+            # 进程内激活：只检查凭据来源是否就绪（不再依赖外部 checkout）。
+            raw_license = str(section.get("license_file") or "").strip()
+            raw_config = str(section.get("config") or "").strip()
+            if raw_license:
+                license_path = resolve_path(raw_license)
+                exists = license_path.is_file()
+                print(f"  - {label}：进程内，本地凭据 {license_path}"
+                      f"（{'存在' if exists else '不存在'}）")
+                ok = ok and exists
+                continue
+            try:
+                from ..production_config import load_production_config
+                from ..production_config import default_config_path
+                cfg_path = resolve_path(raw_config) if raw_config else default_config_path()
+                load_production_config(cfg_path)
+                print(f"  - {label}：进程内，云端配置 {cfg_path}（有效）")
+            except Exception as exc:             # noqa: BLE001
+                print(f"  - {label}：进程内，云端配置不可用：{exc}")
+                ok = False
+            continue
+        if key == "erase" and not raw_script:
+            # 进程内 DFU：检查 pyusb/libusb 后端与 0483:df11 的访问权限。
+            try:
+                from .. import dfu_engine
+                from ..erase import preflight_dfu_access
+                backend_ok = dfu_engine.available()
+                blocker = preflight_dfu_access() if backend_ok else ""
+                if backend_ok and not blocker:
+                    print(f"  - {label}：进程内，DFU 后端可用"
+                          f"（{dfu_engine.backend_status()}）")
+                else:
+                    print(f"  - {label}：进程内，DFU 不可用："
+                          f"{blocker or dfu_engine.backend_status()}")
+                    ok = False
+            except Exception as exc:             # noqa: BLE001
+                print(f"  - {label}：进程内，DFU 检查失败：{exc}")
+                ok = False
+            continue
         script = resolve_path(raw_script)
         script_ok = bool(raw_script) and script.is_file()
         line = f"  - {label}：{script or '(未配置)'}"

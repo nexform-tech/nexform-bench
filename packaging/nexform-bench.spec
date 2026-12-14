@@ -18,7 +18,7 @@ import os
 import sys
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_submodules
+from PyInstaller.utils.hooks import collect_dynamic_libs, collect_submodules
 
 ROOT = Path(SPECPATH).resolve().parent  # 仓库根（spec 在 packaging/）
 SRC = ROOT / "src"
@@ -63,7 +63,8 @@ if SDK_VERSIONS and Path(SDK_VERSIONS).is_file():
     datas.append((str(SDK_VERSIONS), "sdk"))
 datas += _tree(ROOT / "docs", "docs")
 datas.append((str(ROOT / "server" / "users.json"), "server"))
-for name in ("bench.yaml", "hardware.yaml", "criteria.yaml"):
+for name in ("bench.yaml", "hardware.yaml", "criteria.yaml",
+             "production.yaml", "production.yaml.example"):
     path = ROOT / "config" / name
     if path.is_file():
         datas.append((str(path), "config"))
@@ -74,6 +75,9 @@ for name in ("README.md", "README.zh-CN.md"):
 
 hiddenimports = ["yaml", "numpy"]
 hiddenimports += collect_submodules("serial")
+# DFU 擦除：pyusb 动态 import 后端，libusb-package 自带 libusb 共享库。
+hiddenimports += ["usb", "usb.core", "usb.util", "usb.backend.libusb1",
+                  "libusb_package"]
 
 excludes = [
     "tkinter",
@@ -99,6 +103,10 @@ excludes = [
 ]
 
 binaries = []
+try:
+    binaries += collect_dynamic_libs("libusb_package")
+except Exception:                                # noqa: BLE001 —— 没装就用系统 libusb
+    pass
 
 a = Analysis(
     [str(ROOT / "packaging" / "launcher.py")],

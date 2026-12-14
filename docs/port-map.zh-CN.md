@@ -30,8 +30,8 @@
 | `04_方向检查.py` | `items/arm/040_direction.py`（自包含） | ✅ | 编码器判据 + 可选 WT9011DCL IMU 轴判定；内置安装标定，`imu_calibrate` 可重标 |
 
 烧录固件、自动标零、激活（签发/写入凭据）**不属于**本测试台；这里只做测试上位机。
-激活与擦除授权改为**运行前后置**：`tools/activation/activate.py` 在开跑前
-写 `0x3F`，`erase_license.py` 在收尾时进 DFU 擦 sector 6（停止/急停也执行）。
+激活与擦除授权改为**运行前后置**：激活在开跑前**进程内**写 `0x3F`（不依赖外部
+仓库），`erase_license.py` 在收尾时进 DFU 擦 sector 6（停止/急停也执行）。
 
 ## 前置 / 电机（尚未移植）
 

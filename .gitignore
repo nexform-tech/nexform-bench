@@ -14,3 +14,6 @@ packaging/sdk-cache/
 logs/
 reports/
 var/
+
+# 现场凭据配置（含联系人信息，禁止入库）
+config/production.yaml

@@ -82,7 +82,7 @@ logs/index.jsonl 总索引（日期 / 运行 / 操作员 / 测试项 / 脚本 / 
 - 本仓库负责上位机、运行器、台账/日志、登录客户端与上传。
 - 测试逻辑与硬件 SDK 属于测试项；上位机只依赖契约。
 - `litearm-production-server` 负责服务端 API 与长期存储。
-- 旧 `litearm-production-host` 只是行为参考，不是依赖。
+- 旧 `litearm-production-host` 只是行为参考：激活与擦除授权都已在本仓自包含。
 
 ## 决策
 

@@ -30,9 +30,9 @@ The direction-check script was ported as an arm item:
 | `04_方向检查.py` | `items/arm/040_direction.py`（自包含） | ✅ | Encoder criteria plus optional WT9011DCL IMU axis check; built-in mount, `imu_calibrate` re-runs calibration |
 
 Flashing and automatic zeroing are **not** part of this bench. Activation and
-license erase are run lifecycle hooks: `tools/activation/activate.py` writes
-`0x3F` before the first item, and `erase_license.py` enters DFU to erase
-sector 6 after the last item (also on stop/e-stop).
+license erase are run lifecycle hooks: activation writes `0x3F` in-process
+before the first item (no external checkout), and `erase_license.py` enters DFU
+to erase sector 6 after the last item (also on stop/e-stop).
 
 ## Pretest / motor (not ported yet)
 
