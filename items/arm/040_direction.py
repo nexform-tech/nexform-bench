@@ -1,24 +1,22 @@
 # -*- coding: utf-8 -*-
-"""方向检查：逐轴动作一步，确认转向与期望一致、其它轴无明显串扰。
+"""方向检查。
 
-步幅由 `config/hardware.yaml` 的 `arm.step_rad` 控制（默认 0.30 rad ≈ 17.2°）；
-贴近限位时自动缩短，两边余地不足则跳过该轴。
+两种工作模式，由 `config/hardware.yaml` 的 `dxl` 段决定：
 
-两种判据：
+- **DXL360S 全关节检测**（`dxl.port` 或 `dxl.bluetooth` 非空）：用倾角仪测
+  「差值符号对」，流程为 J7(GYRO) → J6/J4/J2(X/Y) → J6 门禁 →
+  J5/J3/J1(GYRO + J6 setup +85°)。判定：
+  Δ+ = 0位 - +limit，Δ- = 回0位 - -limit，pair = (sign(Δ+), sign(Δ-))；
+  正常关节两个符号都要匹配期望对，J4 的 +limit 被固件夹住只看 Δ-。
+  期望表可用判据 `expected` 覆盖（现场更换安装方向后按实测重定）。
+- **编码器 / 末端 IMU**（`dxl` 留空时）：逐轴动作一步，确认转向与期望一致、
+  其它轴无明显串扰。步幅由 `arm.step_rad` 控制（默认 0.30 rad ≈ 17.2°）；
+  编码器证明「电机照指令动了」，IMU 证明「连杆绕对的轴转」。
+  IMU 安装标定见 `imu.cal_file` / `--set imu_calibrate=true`。
 
-- **编码器**（始终启用）：单关节步进 δ 后，目标轴实测位移与指令同号且达到
-  ``min_travel_ratio``，非目标轴位移不超过 ``crosstalk_tol_deg``。
-- **末端 IMU**（``config/hardware.yaml`` 的 ``imu.enabled`` 为 true 时启用）：
-  用维特 WT9011DCL 测末端真实旋转矢量，与正运动学算出的关节轴同向。
-  编码器只能证明「电机照指令动了」，IMU 才能证明「连杆绕对的轴转」。
-  IMU 不可用时按配置失败，不会静默退化成编码器判据。
-
-IMU 安装标定：``imu.cal_file``（默认 ``var/imu_mount.json``）优先，否则用内置
-标定。换夹具/支架/传感器后，用 ``--set imu_calibrate=true`` 单独跑一次标定：
-
-    python items/arm/040_direction.py --yes --set imu_calibrate=true
-
-安全性：只做小步 movej，速度取 ``arm.speed``；结束后回起始位形，不失能。
+安全性：DXL 模式会让每个关节走到 ±`span_deg` 的限位附近（默认 60°），
+以 `arm.speed` 运动，结束后回 0 位、不失能；编码器模式只做小步 movej，
+结束后回起始位形。
 """
 import math
 
@@ -28,8 +26,8 @@ ITEM = {
     "domain": "arm",
     "order": 40,
     "requires": ["stm32"],
-    "description": "逐轴动作一步，检查转向、串扰；可选末端 IMU 验证真实旋转轴。",
-    "timeout_s": 900,
+    "description": "DXL 全关节差值符号对检测；未接 DXL 时退回逐轴编码器/IMU 检查。",
+    "timeout_s": 1800,
     "criteria": {
         "crosstalk_tol_deg": 5.0,
         "settle_s": 0.5,
@@ -41,6 +39,25 @@ ITEM = {
         "human_verdict": False,
         "max_retries": 2,
         "cal_speed": 0.0,        # 0 = 用 arm.speed
+        # —— DXL360S 全关节检测（config/hardware.yaml 的 dxl 有端口时启用）——
+        "speed": 0.0,            # 0 = 用 arm.speed
+        "span_deg": 60.0,        # 每个关节向两侧各走多少度
+        "margin_deg": 1.0,       # 离固件软限位留的余量
+        "setup_j6_deg": 85.0,    # J5/J3/J1 检测前 J6 的 setup 角
+        "move_timeout_s": 120.0,
+        "settle_delay": 0.35,
+        "window": 1.2,           # X/Y 连续采样窗口（秒）
+        "gyro_samples": 5,       # 每个位姿的 GYRO 查询次数
+        "gyro_poll_hz": 8.0,     # 运动期间 GYRO 轮询频率
+        "gyro_window": 2.0,      # 位姿稳定后额外等待 / GYRO 取值窗口
+        "closure_tol_deg": 3.0,  # 回零闭合差上限
+        "xy_min_change": 2.0,
+        "gyro_min_change": 1.0,
+        "xy_noise": 5.0,         # 静止窗口峰峰上限（°）
+        "gyro_noise": 5.0,
+        "gyro_noise_ratio": 0.0, # 0 = 用固定 gyro_noise
+        "expected": "1:-+,2:-+,3:-+,4:-,5:-+,6:+-,7:+-",
+        "dxl_timeout_s": 3.0,    # 单次 DXL 查询超时
     },
 }
 
@@ -134,7 +151,11 @@ def run(ctx):
         return ctx.pass_("fake 方向检查")
 
     from _common import bench_hw as hw
-    
+
+    dxl_cfg = hw.section("dxl")
+    if _dxl_enabled(dxl_cfg):
+        return _run_dxl(ctx, dxl_cfg)
+
     cfg = hw.section("arm")
     step = float(cfg.get("step_rad") or 0.30)
     speed = float(cfg.get("speed") or 0.2)
@@ -1039,3 +1060,868 @@ def calibrate(imu_recs: Dict[int, dict], *,
         "per_joint": per_joint,
         "cal_q_deg": [round(math.degrees(float(v)), 3) for v in q_ref],
     }
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  DXL360S 全关节方向检测（差值符号对）
+# ═════════════════════════════════════════════════════════════════════════════
+# 判定：
+#   Δ+ = 0位 - +limit，Δ- = 回0位 - -limit，pair = (sign(Δ+), sign(Δ-))
+#   正常关节两个符号都要匹配期望对；J4 的 +limit 被固件夹住，只看 Δ-。
+# 流程：J7(GYRO) → J6/J4/J2(X/Y) → J6 门禁 → J5/J3/J1(GYRO + J6 setup)。
+# 只有 config/hardware.yaml 的 dxl.port / dxl.bluetooth 非空时才走这条路径；
+# 两者都留空时 run() 仍用上面的编码器/IMU 判据。
+#
+# 依赖：pyserial（串口/蓝牙 SPP）、litearm（由 bench_hw 打开会话）。
+# 蓝牙 RFCOMM 需要解释器支持 socket.AF_BLUETOOTH；不支持时请用 dxl.port
+# 指向系统绑定的 /dev/rfcommX 或 USB 串口。
+
+import errno
+import re
+import select
+import socket
+import threading
+from contextlib import contextmanager
+from pathlib import Path
+from statistics import median
+
+#: 默认期望符号对（当前基准安装）。现场换安装方向后用判据 expected 覆盖。
+DEFAULT_DXL_EXPECTED = "1:-+,2:-+,3:-+,4:-,5:-+,6:+-,7:+-"
+
+_ANGLE_RE = re.compile(
+    r"(X-Y|[XY]|GYRO(?:_[A-Z0-9]+)?)\s*:\s*([+-]?(?:\d+(?:\.\d+)?|\.\d+))\s*DEG",
+    re.I,
+)
+_DXL_TRAD_RE = re.compile(rb"X\s*([+-]\d+)\s*Y\s*([+-]\d+)")
+
+
+class DxlError(RuntimeError):
+    """DXL360S 打不开、无应答或数据无效。"""
+
+
+def _dxl_enabled(cfg) -> bool:
+    return bool(str((cfg or {}).get("port") or "").strip()
+                or str((cfg or {}).get("bluetooth") or "").strip())
+
+
+class _BluetoothSerial:
+    """把 RFCOMM socket 包成 pyserial 风格的最小接口。"""
+
+    def __init__(self, connection):
+        self.connection = connection
+
+    def read(self, size):
+        try:
+            data = self.connection.recv(size)
+        except socket.timeout:
+            return b""
+        if not data:
+            raise OSError("蓝牙串口已断开")
+        return data
+
+    def write(self, data):
+        self.connection.sendall(data)
+
+    def reset_input_buffer(self):
+        # 仪器若还停在连续发送模式，这里必须有时间上限。
+        deadline = time.monotonic() + 0.5
+        while time.monotonic() < deadline:
+            if not select.select([self.connection], [], [], 0)[0]:
+                break
+            self.read(1024)
+
+
+@contextmanager
+def _dxl_open_bluetooth(address, channel, timeout):
+    if not hasattr(socket, "BTPROTO_RFCOMM"):
+        raise DxlError(
+            "当前 Python 不支持 RFCOMM（socket.AF_BLUETOOTH）。"
+            "请改用 dxl.port 指向系统绑定的 /dev/rfcommX 或 USB 串口")
+    deadline = time.monotonic() + timeout
+    while True:
+        with socket.socket(socket.AF_BLUETOOTH, socket.SOCK_STREAM,
+                           socket.BTPROTO_RFCOMM) as connection:
+            connection.settimeout(max(0.1, deadline - time.monotonic()))
+            try:
+                connection.connect((address, channel))
+            except OSError as exc:
+                if exc.errno != errno.EBUSY or time.monotonic() >= deadline:
+                    raise
+            else:
+                connection.settimeout(0.1)
+                yield _BluetoothSerial(connection)
+                return
+        # BlueZ 可能仍在释放上一次 RFCOMM 会话。
+        time.sleep(0.25)
+
+
+@contextmanager
+def _dxl_session(ctx, cfg):
+    """打开 DXL360S，yield `(port, timeout)`。"""
+    try:
+        import serial
+    except ModuleNotFoundError as exc:
+        raise DxlError("需要 pyserial：python3 -m pip install pyserial") from exc
+    timeout = float(cfg.get("timeout_s") or 3.0)
+    name = str(cfg.get("port") or "").strip()
+    if name:
+        port = serial.Serial(name, baudrate=9600, timeout=0.1,
+                             write_timeout=timeout)
+        ctx.info(f"DXL360S：串口 {name}")
+        try:
+            yield port, timeout
+        finally:
+            try:
+                port.close()
+            except Exception:                    # noqa: BLE001
+                pass
+        return
+    address = str(cfg.get("bluetooth") or "").strip()
+    channel = int(cfg.get("channel") or 1)
+    with _dxl_open_bluetooth(address, channel, max(timeout, 8.0)) as port:
+        ctx.info(f"DXL360S：蓝牙 {address} 通道 {channel}")
+        yield port, timeout
+
+
+def _dxl_parse_angles(line: str, *, gyro: bool = False):
+    fields = [_ANGLE_RE.fullmatch(field.strip()) for field in line.split(",")]
+    if len(fields) <= 2 and all(fields):
+        angles = {field[1].upper(): float(field[2]) for field in fields}
+        if len(angles) == len(fields) and \
+                all(axis.startswith("GYRO") == gyro for axis in angles):
+            return angles
+    return {}
+
+
+def _dxl_parse_ack(line: str) -> bool:
+    return line == "OK"
+
+
+def _dxl_read_reply(port, timeout: float, parse):
+    deadline = time.monotonic() + timeout
+    frame = bytearray()
+    last_line = ""
+    while time.monotonic() < deadline:
+        char = port.read(1)
+        if char in (b"\r", b"\n"):
+            if frame:
+                last_line = frame.decode("ascii", errors="replace").strip()
+                value = parse(last_line)
+                if value:
+                    return value, last_line
+                frame.clear()
+        elif char:
+            if len(frame) < 256:
+                frame.extend(char)
+    return None, last_line
+
+
+def _dxl_query(port, command: bytes, timeout: float, parse):
+    port.reset_input_buffer()
+    port.write(command + b"\r\n")
+    reply = _dxl_read_reply(port, timeout, parse)
+    # 仪器可能丢掉紧跟在上一答后的命令。
+    time.sleep(0.15)
+    return reply
+
+
+class _DxlTradReader:
+    """解析 DNSP（INIT:CONT ON TRAD）数值流：X±ddddY±dddd，无换行。"""
+
+    def __init__(self, port, timeout: float = 1.0):
+        self.port = port
+        self.timeout = float(timeout)
+        self.buf = bytearray()
+
+    def read_sample(self, should_stop=None):
+        deadline = time.monotonic() + self.timeout
+        while time.monotonic() < deadline:
+            if should_stop and should_stop():
+                return None
+            match = _DXL_TRAD_RE.search(self.buf)
+            if match:
+                x = int(match.group(1)) / 100.0
+                y = int(match.group(2)) / 100.0
+                raw = bytes(match.group(0)).decode("ascii", errors="replace")
+                del self.buf[:match.end()]
+                return {"X": x, "Y": y, "raw": raw}
+            chunk = self.port.read(256)
+            if chunk:
+                self.buf.extend(chunk)
+                if len(self.buf) > 8192:
+                    del self.buf[:-2048]
+        return None
+
+
+def _dxl_gyro_read(port, timeout: float = 3.0):
+    """DCMP 下查一次陀螺仪；返回 {'axis','value','raw'} 或 None。"""
+    values, received = _dxl_query(
+        port, b"MEAS:GYRODEG?", timeout,
+        lambda line: _dxl_parse_angles(line, gyro=True))
+    if not values:
+        return None
+    axis, value = next(iter(values.items()))
+    return {"axis": str(axis), "value": float(value), "raw": received}
+
+
+def _dxl_median(values):
+    return float(median(values)) if values else None
+
+
+def _dxl_spread(values):
+    return (max(values) - min(values)) if values else None
+
+
+def _dxl_shortest(a: float, b: float) -> float:
+    """把角度差折到 [-180, 180)。"""
+    return (float(b) - float(a) + 180.0) % 360.0 - 180.0
+
+
+def _dxl_q(arm, *, cached: bool = False) -> list:
+    st = arm.get_state(refresh=not cached).value
+    return list(st.q) if st is not None else []
+
+
+def _dxl_settle(ctx, arm, n: int, *, timeout: float = 3.0, eps: float = 0.003,
+                frames: int = 4) -> list:
+    """等整臂帧间变化 ≤ eps 连续 frames 帧，返回最后一次 q。"""
+    try:
+        q = _dxl_q(arm)
+    except Exception:                            # noqa: BLE001
+        return []
+    if len(q) != n:
+        return q
+    stable = 0
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        ctx.sleep(0.05)
+        try:
+            cur = _dxl_q(arm)
+        except Exception:                        # noqa: BLE001
+            return q
+        if len(cur) != n:
+            return cur
+        if max(abs(a - b) for a, b in zip(cur, q)) <= eps:
+            stable += 1
+            if stable >= frames:
+                return cur
+        else:
+            stable = 0
+        q = cur
+    return q
+
+
+class _DxlGyroPoller:
+    """运动期间持续查询 MEAS:GYRODEG?（必须全程停在 DCMP 陀螺仪模式）。"""
+
+    def __init__(self, port, hz: float = 8.0):
+        self.port = port
+        self.period = 1.0 / max(1.0, float(hz))
+        self.samples: list[tuple[float, float]] = []
+        self._lock = threading.Lock()
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+        self.error = ""
+
+    def start(self) -> None:
+        self._thread = threading.Thread(
+            target=self._run, name="dxl-gyro-poller", daemon=True)
+        self._thread.start()
+
+    def _run(self) -> None:
+        try:
+            while not self._stop.is_set():
+                sample = _dxl_gyro_read(self.port, 1.5)
+                if sample:
+                    with self._lock:
+                        self.samples.append(
+                            (time.monotonic(), float(sample["value"])))
+                self._stop.wait(self.period)
+        except Exception as exc:                 # noqa: BLE001
+            self.error = f"{type(exc).__name__}: {exc}"
+
+    def window(self, seconds: float = 1.0) -> list[float]:
+        cutoff = time.monotonic() - float(seconds)
+        with self._lock:
+            return [v for t, v in self.samples if t >= cutoff]
+
+    def stop(self) -> None:
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(timeout=3.0)
+        if self._thread is not None and self._thread.is_alive():
+            self.error = "陀螺仪轮询线程未退出"
+
+
+def _dxl_wait_gyro_pose(ctx, poller, window: float,
+                        timeout: float = 6.0):
+    """等轮询器攒够窗口样本；蓝牙陀螺仪首帧可能要 1.5 s。"""
+    deadline = time.monotonic() + max(0.5, float(timeout))
+    while time.monotonic() < deadline:
+        values = poller.window(window)
+        if values:
+            return {
+                "GYRO": _dxl_median(values),
+                "spread": {"GYRO": _dxl_spread(values)},
+                "n": {"GYRO": len(values)},
+            }
+        ctx.sleep(0.2)
+    return None
+
+
+def _dxl_acquire(ctx, port, opt) -> dict | None:
+    """在一个稳定位姿采集：GYRO_B 多次查询 + X/Y 连续窗口。"""
+    timeout = float(opt.timeout)
+    try:
+        port.write(b"INIT:CONT OFF\r\n")
+        time.sleep(0.1)
+        gyros = []
+        gyro_raw = []
+        for _ in range(max(1, int(opt.gyro_samples))):
+            sample = _dxl_gyro_read(port, timeout)
+            if sample:
+                gyros.append(float(sample["value"]))
+                gyro_raw.append(sample["raw"])
+            time.sleep(0.05)
+
+        ok, _ = _dxl_query(port, b"INIT:CONT ON TRAD", timeout,
+                           _dxl_parse_ack)
+        if not ok:
+            # 从 GYRO 模式切回 DNSP 时，蓝牙偶尔会丢第一次 ACK。
+            time.sleep(0.4)
+            port.write(b"INIT:CONT OFF\r\n")
+            time.sleep(0.2)
+            ok, _ = _dxl_query(port, b"INIT:CONT ON TRAD", timeout,
+                               _dxl_parse_ack)
+        if not ok:
+            raise DxlError("无法恢复 DNSP X/Y 数值流")
+
+        reader = _DxlTradReader(port, timeout=0.8)
+        xs, ys = [], []
+        end = time.monotonic() + float(opt.window)
+        while time.monotonic() < end:
+            ctx.check_abort()
+            sample = reader.read_sample(should_stop=lambda: False)
+            if sample:
+                xs.append(float(sample["X"]))
+                ys.append(float(sample["Y"]))
+        port.write(b"INIT:CONT OFF\r\n")
+        time.sleep(0.08)
+    except Exception as exc:                     # noqa: BLE001
+        ctx.warn(f"DXL 采集失败：{exc}")
+        return None
+
+    if not xs or not ys or not gyros:
+        ctx.warn(f"DXL 样本不足：X={len(xs)} Y={len(ys)} GYRO={len(gyros)}")
+        return None
+    return {
+        "X": _dxl_median(xs),
+        "Y": _dxl_median(ys),
+        "GYRO": _dxl_median(gyros),
+        "spread": {
+            "X": _dxl_spread(xs),
+            "Y": _dxl_spread(ys),
+            "GYRO": _dxl_spread(gyros),
+        },
+        "n": {"X": len(xs), "Y": len(ys), "GYRO": len(gyros)},
+        "samples": {"X": xs, "Y": ys, "GYRO": gyros},
+        "gyro_raw": gyro_raw,
+    }
+
+
+def _dxl_limits(q0: float, idx: int, span: float, margin: float,
+                fw_min, fw_max) -> tuple[float, float]:
+    plus = min(q0 + span, float(fw_max[idx]) - margin)
+    minus = max(q0 - span, float(fw_min[idx]) + margin)
+    if plus <= minus:
+        raise RuntimeError(f"J{idx + 1} 限位夹紧后区间无效")
+    return plus, minus
+
+
+def _dxl_sign(value: float) -> str:
+    if value > 1e-9:
+        return "+"
+    if value < -1e-9:
+        return "-"
+    return "0"
+
+
+def _dxl_judge(zero, plus, ret, minus, ret2, axis, *,
+               min_change: float, noise: float, closure_tol: float,
+               noise_ratio: float = 0.0) -> dict:
+    def spread(p):
+        value = (p.get("spread") or {}).get(axis)
+        return float(value) if value is not None else 0.0
+
+    d_plus = _dxl_shortest(plus[axis], zero[axis])
+    d_minus = _dxl_shortest(minus[axis], ret[axis])
+    limit_diff = float(plus[axis]) - float(minus[axis])
+    magnitude = abs(limit_diff)
+    noise_limit = max(float(noise), float(noise_ratio) * magnitude)
+    closure_plus = _dxl_shortest(zero[axis], ret[axis])
+    closure_minus = _dxl_shortest(ret[axis], ret2[axis])
+    closure_total = _dxl_shortest(zero[axis], ret2[axis])
+    max_closure = max(abs(closure_plus), abs(closure_minus))
+    closure_ok = max_closure <= closure_tol
+    quality_ok = all(spread(p) <= noise_limit
+                     for p in (zero, plus, ret, minus, ret2))
+    sign_plus = _dxl_sign(d_plus)
+    sign_minus = _dxl_sign(d_minus)
+    pair = (sign_plus, sign_minus)
+    same_sign = (sign_plus == sign_minus and sign_plus != "0")
+
+    if magnitude < min_change:
+        verdict = "insufficient"
+    elif not quality_ok:
+        verdict = "noisy"
+    elif not closure_ok:
+        verdict = "drift"
+    else:
+        verdict = "clear"
+
+    return {
+        "axis": axis,
+        "d_plus": round(d_plus, 3),
+        "d_minus": round(d_minus, 3),
+        "sign_plus": sign_plus,
+        "sign_minus": sign_minus,
+        "pair": pair,
+        "pair_text": f"({sign_plus},{sign_minus})",
+        "same_sign": bool(same_sign),
+        "limit_diff": round(limit_diff, 3),
+        "magnitude": round(magnitude, 3),
+        "noise_limit": round(noise_limit, 3),
+        "direction": f"{sign_plus}/{sign_minus}",
+        "closures": {
+            "after_plus": round(closure_plus, 3),
+            "after_minus": round(closure_minus, 3),
+            "total": round(closure_total, 3),
+            "tol": closure_tol,
+            "ok": bool(closure_ok),
+        },
+        "quality_ok": bool(quality_ok),
+        "verdict": verdict,
+        "trend": (
+            f"{axis}: pair=({sign_plus},{sign_minus}) "
+            f"d+={d_plus:+.2f}, d-={d_minus:+.2f}, "
+            f"limit_diff={limit_diff:+.2f}"),
+    }
+
+
+def _dxl_parse_expected(text: str) -> dict:
+    out = {}
+    for part in str(text or "").split(","):
+        part = part.strip()
+        if not part:
+            continue
+        if ":" in part:
+            key, value = part.split(":", 1)
+        elif "=" in part:
+            key, value = part.split("=", 1)
+        else:
+            continue
+        key = key.strip().lstrip("Jj")
+        value = value.strip()
+        if not key.isdigit():
+            continue
+        if value in ("+", "-"):
+            out[int(key)] = value
+        elif len(value) == 2 and value[0] in "+-" and value[1] in "+-":
+            out[int(key)] = (value[0], value[1])
+    return out
+
+
+def _dxl_annotate(res: dict, expected_map: dict) -> dict:
+    joint = res.get("joint")
+    pair = res.get("pair")
+    if joint == 4:
+        exp = expected_map.get(4, "-")
+        if not isinstance(exp, str):
+            exp = "-"
+        res["expected"] = exp
+        res["expected_text"] = f"Δ-={exp} (only)"
+        res["match"] = (res.get("sign_minus") == exp)
+        res["same_sign"] = False
+    else:
+        exp = expected_map.get(joint)
+        res["expected"] = exp
+        if isinstance(exp, (tuple, list)) and len(exp) == 2:
+            res["expected_text"] = f"({exp[0]},{exp[1]})"
+            res["match"] = (pair == tuple(exp))
+        else:
+            res["expected_text"] = "?"
+            res["match"] = False
+
+    if res.get("same_sign"):
+        res["verdict"] = "same_sign"
+    elif not res.get("match"):
+        res["verdict"] = "reversed"
+    return res
+
+
+def _dxl_cycle(ctx, arm, base_q, idx, plus_v, minus_v, n, opt,
+               speed, pose_fn, extra_wait: float = 0.0):
+    def go(target):
+        arm.movej([float(v) for v in target], speed=float(speed))
+        _dxl_settle(ctx, arm, n)
+        ctx.sleep(max(0.0, opt.settle_delay, extra_wait))
+        return pose_fn()
+
+    target_plus = list(base_q)
+    target_plus[idx] = plus_v
+    target_minus = list(base_q)
+    target_minus[idx] = minus_v
+
+    base = go(base_q)
+    plus = go(target_plus)
+    ret = go(base_q)
+    minus = go(target_minus)
+    ret2 = go(base_q)
+    return base, plus, ret, minus, ret2
+
+
+def _dxl_run_xy(ctx, port, arm, joint, home_q, n, opt, speed,
+                fw_min, fw_max) -> dict:
+    idx = joint - 1
+    plus_v, minus_v = _dxl_limits(
+        home_q[idx], idx, math.radians(opt.span_deg),
+        math.radians(opt.margin_deg), fw_min, fw_max)
+
+    def pose():
+        for _attempt in range(3):
+            p = _dxl_acquire(ctx, port, opt)
+            if p is not None:
+                return p
+            ctx.sleep(0.5)
+        raise DxlError(f"J{joint} X/Y 采集失败（连续 3 次）")
+
+    zero, plus, ret, minus, ret2 = _dxl_cycle(
+        ctx, arm, home_q, idx, plus_v, minus_v, n, opt, speed, pose)
+    sep = {a: abs(float(plus[a]) - float(minus[a])) for a in ("X", "Y")}
+    axis = max(sep, key=sep.get)
+    res = _dxl_judge(zero, plus, ret, minus, ret2, axis,
+                     min_change=opt.xy_min_change, noise=opt.xy_noise,
+                     closure_tol=opt.closure_tol_deg)
+    res.update({
+        "joint": joint,
+        "method": "XY",
+        "plus_limit_rad": round(plus_v, 6),
+        "minus_limit_rad": round(minus_v, 6),
+        "poses": {
+            "base": zero, "plus": plus, "return_plus": ret,
+            "minus": minus, "return_minus": ret2,
+        },
+        "axis_sep": {a: round(v, 3) for a, v in sep.items()},
+    })
+    return res
+
+
+def _dxl_run_gyro(ctx, arm, joint, base_q, n, opt, speed, poller,
+                  fw_min, fw_max) -> dict:
+    idx = joint - 1
+    plus_v, minus_v = _dxl_limits(
+        base_q[idx], idx, math.radians(opt.span_deg),
+        math.radians(opt.margin_deg), fw_min, fw_max)
+
+    def pose():
+        p = _dxl_wait_gyro_pose(ctx, poller, opt.gyro_window)
+        if p is None:
+            raise DxlError(f"J{joint} GYRO 采集失败")
+        return p
+
+    zero, plus, ret, minus, ret2 = _dxl_cycle(
+        ctx, arm, base_q, idx, plus_v, minus_v, n, opt, speed, pose,
+        extra_wait=opt.gyro_window)
+    res = _dxl_judge(zero, plus, ret, minus, ret2, "GYRO",
+                     min_change=opt.gyro_min_change, noise=opt.gyro_noise,
+                     closure_tol=opt.closure_tol_deg,
+                     noise_ratio=opt.gyro_noise_ratio)
+    res.update({
+        "joint": joint,
+        "method": "GYRO",
+        "plus_limit_rad": round(plus_v, 6),
+        "minus_limit_rad": round(minus_v, 6),
+        "poses": {
+            "base": zero, "plus": plus, "return_plus": ret,
+            "minus": minus, "return_minus": ret2,
+        },
+    })
+    return res
+
+
+def _dxl_enter_gyro(port, timeout: float) -> None:
+    port.write(b"INIT:CONT OFF\r\n")
+    time.sleep(0.1)
+    values, _ = _dxl_query(
+        port, b"MEAS:GYRODEG?", timeout,
+        lambda line: _dxl_parse_angles(line, gyro=True))
+    if not values:
+        raise DxlError("DXL360S 无法进入陀螺仪模式")
+    port.write(b"CAL:GYRO:ZERO\r\n")
+    time.sleep(0.2)
+
+
+class _DxlOpts:
+    """一次 DXL 检测的采样参数（来自判据）。"""
+
+    def __init__(self, ctx):
+        self.timeout = float(ctx.criteria("dxl_timeout_s", 3.0))
+        self.span_deg = float(ctx.criteria("span_deg", 60.0))
+        self.margin_deg = float(ctx.criteria("margin_deg", 1.0))
+        self.setup_j6_deg = float(ctx.criteria("setup_j6_deg", 85.0))
+        self.move_timeout_s = float(ctx.criteria("move_timeout_s", 120.0))
+        self.settle_delay = float(ctx.criteria("settle_delay", 0.35))
+        self.window = float(ctx.criteria("window", 1.2))
+        self.gyro_samples = int(ctx.criteria("gyro_samples", 5))
+        self.gyro_poll_hz = float(ctx.criteria("gyro_poll_hz", 8.0))
+        self.gyro_window = float(ctx.criteria("gyro_window", 2.0))
+        self.closure_tol_deg = float(ctx.criteria("closure_tol_deg", 3.0))
+        self.xy_min_change = float(ctx.criteria("xy_min_change", 2.0))
+        self.gyro_min_change = float(ctx.criteria("gyro_min_change", 1.0))
+        self.xy_noise = float(ctx.criteria("xy_noise", 5.0))
+        self.gyro_noise = float(ctx.criteria("gyro_noise", 5.0))
+        self.gyro_noise_ratio = float(ctx.criteria("gyro_noise_ratio", 0.0))
+        self.expected = str(ctx.criteria("expected", DEFAULT_DXL_EXPECTED))
+
+
+def _dxl_save_report(ctx, payload: dict) -> str:
+    if not getattr(ctx, "run_dir", None):
+        return ""
+    path = Path(ctx.run_dir) / (
+        "direction_dxl_" + time.strftime("%Y%m%d_%H%M%S") + ".json")
+    try:
+        path.write_text(json.dumps(payload, ensure_ascii=False, indent=2),
+                        encoding="utf-8")
+        return str(path)
+    except OSError as exc:
+        ctx.warn(f"方向报告写入失败：{exc}")
+        return ""
+
+
+def _run_dxl(ctx, dxl_cfg):
+    """DXL360S 全关节方向检测（差值符号对）。"""
+    from _common import bench_hw as hw
+
+    arm_cfg = hw.section("arm")
+    opt = _DxlOpts(ctx)
+    speed = float(ctx.criteria("speed", 0.0) or 0.0) or \
+        float(arm_cfg.get("speed") or 0.2)
+    expected_map = _dxl_parse_expected(opt.expected)
+    j6_idx = 5
+
+    ctx.info(f"DXL 模式：行程 ±{opt.span_deg:g}°，J6 setup "
+             f"{opt.setup_j6_deg:+g}°，速度 {speed:g}")
+    ctx.info("期望符号对：" + " ".join(
+        f"J{k}{_dxl_exp_text(v)}" for k, v in sorted(expected_map.items())))
+
+    with _dxl_session(ctx, dxl_cfg) as (port, dxl_timeout):
+        opt.timeout = dxl_timeout
+        port.write(b"INIT:CONT OFF\r\n")
+        time.sleep(0.2)
+        hold, _ = _dxl_query(
+            port, b"MEAS:HOLD?", dxl_timeout,
+            lambda line: (line if str(line).strip().upper()
+                          in {"ON", "OFF"} else None))
+        if str(hold or "").strip().upper() == "ON":
+            return ctx.fail("DXL HOLD=ON，读数被冻结；请先在仪器上解除 HOLD")
+
+        with hw.arm_session(ctx, enable=True) as arm:
+            hw.ensure_inside_limits(ctx, arm)
+            state = _ensure_ready(ctx, arm)
+            n = int(getattr(state, "n", 0) or 0)
+            if n != 7:
+                return ctx.fail(f"本项只支持 7 轴整臂（读到 n={n}）")
+            arm.move_timeout = opt.move_timeout_s
+            # J6 在 ~85° setup 下受重力有 2~3° 静差；SDK 默认 q_tol
+            # (0.03 rad≈1.7°) 会让「保持 J6」永远判不到位。方向只看 DXL
+            # 读数，q 仅用于记录，放宽到 6° 不影响判据。
+            arm.q_tol = max(float(getattr(arm, "q_tol", 0.03)),
+                            math.radians(6.0))
+            ctx.info(f"到位容差 q_tol={math.degrees(arm.q_tol):.1f}°"
+                     "（J6 重力静差补偿）")
+            fw_min, fw_max = _limits(arm, n)
+
+            arm.home(timeout=opt.move_timeout_s)
+            home_q = [float(v) for v in _dxl_q(arm)]
+            if len(home_q) != n:
+                return ctx.fail(f"回零后读不到位形（{len(home_q)}/{n}）")
+            _dxl_settle(ctx, arm, n)
+            ctx.sleep(max(0.0, opt.settle_delay))
+
+            results: list[dict] = []
+            setup_q = None
+            setup_gate_ok = True
+            gyro_joints = [7]
+            xy_joints = [6, 4, 2]
+            setup_joints = [5, 3, 1]
+            total = 7
+            step = 0
+            poller = None
+
+            try:
+                # 1) J7：GYRO，不做 J6 setup
+                _dxl_enter_gyro(port, opt.timeout)
+                poller = _DxlGyroPoller(port, hz=opt.gyro_poll_hz)
+                poller.start()
+                try:
+                    for joint in gyro_joints:
+                        step += 1
+                        ctx.progress(step / total, f"J{joint} GYRO")
+                        ctx.info(f"[{step}/{total}] J{joint} GYRO（无 J6 setup）"
+                                 "：0位 -> +limit -> 回0位 -> -limit -> 回0位")
+                        ctx.sleep(0.5)
+                        res = _dxl_annotate(_dxl_run_gyro(
+                            ctx, arm, joint, home_q, n, opt, speed, poller,
+                            fw_min, fw_max), expected_map)
+                        results.append(res)
+                        _dxl_log_result(ctx, res)
+                finally:
+                    poller.stop()
+                    poller = None
+
+                # 2) J6/J4/J2：X/Y（水平轴）
+                for joint in xy_joints:
+                    step += 1
+                    ctx.progress(step / total, f"J{joint} X/Y")
+                    ctx.info(f"[{step}/{total}] J{joint} X/Y（水平轴）"
+                             "：0位 -> +limit -> 回0位 -> -limit -> 回0位")
+                    ctx.sleep(0.5)
+                    res = _dxl_annotate(_dxl_run_xy(
+                        ctx, port, arm, joint, home_q, n, opt, speed,
+                        fw_min, fw_max), expected_map)
+                    results.append(res)
+                    _dxl_log_result(ctx, res)
+
+                # J1/J3/J5 依赖 J6 +85° 的 setup：J6 没通过就禁止继续。
+                j6_res = next((r for r in results if r.get("joint") == 6),
+                              None)
+                if j6_res is None:
+                    setup_gate_ok = False
+                    ctx.error("本次没有测 J6，无法确认 J6 setup 方向；"
+                              "跳过 J5/J3/J1")
+                elif not (j6_res.get("match")
+                          and j6_res.get("verdict") == "clear"):
+                    setup_gate_ok = False
+                    ctx.error(
+                        "J6 方向校验未通过，不能继续 J5/J3/J1 的 GYRO+J6 测试："
+                        f"方向={j6_res['direction']} "
+                        f"期望={j6_res.get('expected_text') or '?'} "
+                        f"判定={j6_res['verdict']}；请先修正/重测 J6")
+                else:
+                    ctx.ok("J6 门禁通过，继续 J5/J3/J1")
+
+                # J1/J3/J5：J6 转到 setup 角并保持，GYRO 测竖直轴。
+                if setup_gate_ok:
+                    arm.movej([float(v) for v in home_q], speed=speed)
+                    _dxl_settle(ctx, arm, n)
+                    ctx.sleep(max(0.0, opt.settle_delay))
+                    setup_q = list(home_q)
+                    if abs(opt.setup_j6_deg) > 1e-9:
+                        target = list(home_q)
+                        target[j6_idx] = (home_q[j6_idx]
+                                          + math.radians(opt.setup_j6_deg))
+                        lo = float(fw_min[j6_idx]) + math.radians(opt.margin_deg)
+                        hi = float(fw_max[j6_idx]) - math.radians(opt.margin_deg)
+                        clamped = min(max(target[j6_idx], lo), hi)
+                        if abs(clamped - target[j6_idx]) > 1e-9:
+                            target[j6_idx] = clamped
+                            ctx.warn(
+                                f"J6 setup {opt.setup_j6_deg:+g}° 超出 "
+                                f"[{math.degrees(lo):+.2f}, "
+                                f"{math.degrees(hi):+.2f}]°，"
+                                f"已夹到 {math.degrees(clamped):+.2f}°")
+                        arm.movej([float(v) for v in target], speed=speed)
+                        _dxl_settle(ctx, arm, n)
+                        ctx.sleep(max(0.0, opt.settle_delay))
+                        try:
+                            q_meas = [float(v) for v in _dxl_q(arm)]
+                        except Exception:        # noqa: BLE001
+                            q_meas = []
+                        setup_q = q_meas if len(q_meas) == n else target
+                        ctx.info(
+                            f"J6 setup 实测 "
+                            f"{math.degrees(setup_q[j6_idx]):+.2f}°")
+
+                    _dxl_enter_gyro(port, opt.timeout)
+                    poller = _DxlGyroPoller(port, hz=opt.gyro_poll_hz)
+                    poller.start()
+                    try:
+                        for joint in setup_joints:
+                            step += 1
+                            ctx.progress(step / total, f"J{joint} GYRO+J6")
+                            ctx.info(
+                                f"[{step}/{total}] J{joint} GYRO + J6 setup "
+                                f"({opt.setup_j6_deg:+g}°)："
+                                "0位 -> +limit -> 回0位 -> -limit -> 回0位")
+                            ctx.sleep(0.5)
+                            res = _dxl_annotate(_dxl_run_gyro(
+                                ctx, arm, joint, setup_q, n, opt, speed,
+                                poller, fw_min, fw_max), expected_map)
+                            results.append(res)
+                            _dxl_log_result(ctx, res)
+                    finally:
+                        poller.stop()
+                        poller = None
+
+                # 收尾回 0 位（中止/急停时不强求）
+                try:
+                    arm.movej([float(v) for v in home_q], speed=speed)
+                    _dxl_settle(ctx, arm, n)
+                    ctx.ok("最后已回到 0 位")
+                except Exception as exc:         # noqa: BLE001
+                    ctx.warn(f"收尾回 0 位失败：{exc.__class__.__name__}: {exc}")
+            finally:
+                if poller is not None:
+                    try:
+                        poller.stop()
+                    except Exception:            # noqa: BLE001
+                        pass
+
+            payload = {
+                "created_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+                "home_q": home_q,
+                "setup_q": setup_q,
+                "config": {
+                    "span_deg": opt.span_deg,
+                    "setup_j6_deg": opt.setup_j6_deg,
+                    "speed": speed,
+                    "margin_deg": opt.margin_deg,
+                    "closure_tol_deg": opt.closure_tol_deg,
+                    "expected": {str(k): v for k, v in expected_map.items()},
+                    "setup_gate_ok": setup_gate_ok,
+                },
+                "results": results,
+            }
+            report = _dxl_save_report(ctx, payload)
+
+            summary = "; ".join(
+                f"J{r['joint']}={r['direction']}({r['verdict']},"
+                f"{'ok' if r.get('match') else 'REVERSED'})"
+                for r in results) or "无结果"
+            if not setup_gate_ok:
+                summary += "; J6 gate FAILED"
+            bad = [r for r in results
+                   if r.get("verdict") != "clear" or not r.get("match")]
+            data = {"results": results, "setup_gate_ok": setup_gate_ok,
+                    "report": report}
+            if bad or not setup_gate_ok:
+                names = "、".join(f"J{r['joint']}" for r in bad) or "J5/J3/J1"
+                return ctx.fail(f"未通过：{names}（{summary}）", data=data)
+            return ctx.pass_("全部方向正确（DXL）：" + summary, data=data)
+
+
+def _dxl_exp_text(value) -> str:
+    if isinstance(value, (tuple, list)) and len(value) == 2:
+        return f"({value[0]},{value[1]})"
+    return str(value)
+
+
+def _dxl_log_result(ctx, res: dict) -> None:
+    clos = res["closures"]
+    ctx.info(
+        f"J{res['joint']} {res['method']} axis={res['axis']} "
+        f"方向={res['direction']} 幅度={res['magnitude']:.2f}° "
+        f"回零={clos['after_plus']:+.2f}/{clos['after_minus']:+.2f}° "
+        f"期望={res.get('expected_text') or '?'} "
+        f"{'匹配' if res.get('match') else 'REVERSED'} "
+        f"[{res['verdict']}]")
