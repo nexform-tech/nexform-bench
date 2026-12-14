@@ -26,29 +26,35 @@ identify:
 lifecycle:
   # 每次真实运行的前后置（--fake / --dry-run 不执行）：
   #   开跑前激活（0x3F）→ 跑测试项 → 收尾擦除授权（DFU 擦 sector 6）。
-  # 脚本在 tools/activation/，参考旧产线上位机的两个 CLI。
+  # 两者默认都在进程内执行，随包自带，不再依赖外部 litearm-production-host。
   activation:
     enabled: true
-    script: "tools/activation/activate.py"
-    # 旧产线上位机仓库根（提供 litearm_hw.hw.activation / production_config）。
-    host: "/home/llx/litearm-production-host"
-    # 空 = 云端激活服务（production.yaml，会提交联系人信息）；
+    # 空 = 进程内激活（随包，无外部 checkout / 系统 Python）。
+    # 填脚本路径 = 旧的子进程模式（仍需要外部仓库，仅作过渡）。
+    script: ""
+    # 空 = 云端激活服务（config/production.yaml，会提交联系人信息）；
     # 填本地 lic.json 则完全离线。
     license_file: ""
-    # 空 = <host>/production.yaml
+    # 空 = <数据根>/config/production.yaml；从 production.yaml.example 复制后填写。
     config: ""
-    # 空 = 直接执行脚本（靠 shebang）；也可指定 python 解释器。
-    python: ""
+    # 空 = 用 arm.port / 自动探测 STM32 CDC。
+    port: ""
+    # 仅子进程模式使用。
     timeout_s: 180
-    # 臂处于使能时是否允许脚本先失能（有重力负载会下垂）。
+    # 子进程模式可指定解释器；进程内模式忽略。
+    python: ""
+    # 臂处于使能时是否允许先失能（有重力负载会下垂）。
     disable_if_enabled: false
   erase:
     enabled: true
-    script: "tools/activation/erase_license.py"
-    host: "/home/llx/litearm-production-host"
-    python: ""
+    # 空 = 进程内 DFU 擦除（随包 pyusb + libusb）。填脚本路径 = 旧的子进程模式。
+    script: ""
+    # 空 = 用 arm.port / 自动探测。
+    port: ""
+    # 仅子进程模式使用。
     timeout_s: 240
-    # 传给脚本的 DFU 等待时间（进入 0483:df11 / 擦后重枚举）。
+    python: ""
+    # 进入 0483:df11 与擦后重枚举的等待时间。
     dfu_timeout_s: 60
     # 收尾时臂通常还保持使能；擦除前必须失能，接受下垂才设为 true。
     disable_if_enabled: true

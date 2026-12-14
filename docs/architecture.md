@@ -82,7 +82,8 @@ Every entry carries the absolute script path, so a run can be located by date, r
 - This repository owns the host, runner, ledger/log stores, login client and upload.
 - Test logic and hardware SDKs belong to items; the host depends only on the contract.
 - `litearm-production-server` owns the server-side API and long-term storage.
-- The old `litearm-production-host` is a behavior reference, not a dependency.
+- The old `litearm-production-host` is a behavior reference only: activation
+  and license erase are self-contained in this repository.
 
 ## Decisions
 

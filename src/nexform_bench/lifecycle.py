@@ -1,13 +1,16 @@
 # -*- coding: utf-8 -*-
 """运行生命周期：开始前激活，结束后擦除授权。
 
-参考旧产线上位机的两个脚本，已复制到 `tools/activation/`（ASCII 文件名）：
+激活（0x3F）默认由 `nexform_bench.activation` **进程内**执行：读 0x2F →
+领凭据（云端或本地 lic.json）→ 确认未使能 → 写入 → 回读。随包自带，不需要
+外部 `litearm-production-host` checkout，也不需要系统 Python。
 
-- `activate.py`（0x3F）：读 0x2F → 领凭据（云端或本地 lic.json）→ 写入 → 回读；
-- `erase_license.py`：0x15 进 DFU → 擦 sector 6 → reset → 重连回读 `state == 0`。
+- 旧的子进程模式仍保留：`lifecycle.activation.script` 非空时按脚本执行；
+- 擦除（0x15 进 DFU → 擦 sector 6 → reset → 重连回读 `state == 0`）同样默认
+  进程内执行，DFU 引擎随包（pyusb + libusb），不再需要外部仓库。
 
 本模块只做三件事：按 `config/hardware.yaml` 的 `lifecycle` 段组装参数、
-把脚本输出转发到运行日志、把结果交给执行器并入 `run_end`。
+把日志转发到运行日志、把结果交给执行器并入 `run_end`。
 
 ⚠ 擦除会让臂失能（DFU 需要），有重力负载会下垂；脚本在 `--disable` 下执行。
 ⚠ 云端激活会提交 `production.yaml` 的联系人信息；要离线请配 `license_file`。
@@ -119,9 +122,58 @@ def _hook_result(code: int, label: str, script: Path) -> dict:
             "detail": f"{label}脚本退出码 {code}"}
 
 
-def _activation_hook(section: dict) -> Optional[Hook]:
+def _activation_hook(section: dict, hardware: dict) -> Optional[Hook]:
+    """激活：默认**进程内**执行（随包，无外部 checkout / 系统 Python）。
+
+    `script` 非空时保留旧的子进程模式，供已有部署过渡使用。
+    """
     if not bool(section.get("enabled", False)):
         return None
+
+    raw_script = str(section.get("script") or "").strip()
+    if raw_script:
+        return _activation_script_hook(section)
+
+    def hook(emit: Emit) -> dict:
+        from . import activation as act
+
+        arm_cfg = hardware.get("arm") if isinstance(hardware.get("arm"), dict) else {}
+        port = str(section.get("port") or arm_cfg.get("port") or "").strip()
+        license_file = str(section.get("license_file") or "").strip()
+        config = str(section.get("config") or "").strip()
+        sdk_paths = [str(value) for value in (hardware.get("sdk_paths") or [])
+                     if str(value).strip()]
+
+        def _log(level: str, text: str) -> None:
+            emit({"t": "log", "level": str(level or "info"),
+                  "text": f"[激活] {text}"})
+
+        emit({"t": "log", "level": "info",
+              "text": "前置：激活 STM32 授权（在此之前不能使能）"})
+        try:
+            result = act.run_activation(
+                port=port,
+                license_file=resolve_path(license_file) if license_file else None,
+                config_path=resolve_path(config) if config else None,
+                force=bool(section.get("force", False)),
+                disable_if_enabled=bool(section.get("disable_if_enabled", False)),
+                sdk_paths=sdk_paths,
+                log=_log)
+        except Exception as exc:                 # noqa: BLE001
+            return {"ok": False,
+                    "detail": f"激活失败：{exc.__class__.__name__}: {exc}"}
+        if result.get("ok"):
+            return {"ok": True, "detail": str(result.get("detail") or "激活完成"),
+                    "port": result.get("port", ""), "uid": result.get("uid", "")}
+        return {"ok": False,
+                "detail": str(result.get("detail") or "激活失败"),
+                "reason": result.get("reason", "")}
+
+    return hook
+
+
+def _activation_script_hook(section: dict) -> Hook:
+    """旧的子进程模式：脚本 + 外部仓库。"""
     timeout_s = float(section.get("timeout_s") or 180.0)
 
     def hook(emit: Emit) -> dict:
@@ -151,9 +203,54 @@ def _activation_hook(section: dict) -> Optional[Hook]:
     return hook
 
 
-def _erase_hook(section: dict) -> Optional[Hook]:
+def _erase_hook(section: dict, hardware: dict) -> Optional[Hook]:
+    """擦除：默认**进程内**执行（随包 pyusb + libusb，无外部 checkout）。
+
+    `script` 非空时保留旧的子进程模式。
+    """
     if not bool(section.get("enabled", False)):
         return None
+
+    raw_script = str(section.get("script") or "").strip()
+    if raw_script:
+        return _erase_script_hook(section)
+
+    def hook(emit: Emit) -> dict:
+        from . import erase
+
+        arm_cfg = hardware.get("arm") if isinstance(hardware.get("arm"), dict) else {}
+        port = str(section.get("port") or arm_cfg.get("port") or "").strip()
+        sdk_paths = [str(value) for value in (hardware.get("sdk_paths") or [])
+                     if str(value).strip()]
+
+        def _log(level: str, text: str) -> None:
+            emit({"t": "log", "level": str(level or "info"),
+                  "text": f"[擦除] {text}"})
+
+        emit({"t": "log", "level": "warn",
+              "text": "收尾：擦除 STM32 授权（会先失能，臂可能下垂）"})
+        try:
+            result = erase.run_erase(
+                port=port,
+                dfu_timeout_s=float(section.get("dfu_timeout_s") or 60.0),
+                disable_if_enabled=bool(section.get("disable_if_enabled", True)),
+                sdk_paths=sdk_paths,
+                log=_log)
+        except Exception as exc:                 # noqa: BLE001
+            return {"ok": False,
+                    "detail": f"擦除失败：{exc.__class__.__name__}: {exc}"}
+        if result.get("ok"):
+            return {"ok": True, "detail": str(result.get("detail") or "擦除完成"),
+                    "port": result.get("port", ""), "uid": result.get("uid", "")}
+        return {"ok": False,
+                "detail": str(result.get("detail") or "擦除失败"),
+                "reason": result.get("reason", "")}
+
+    return hook
+
+
+def _erase_script_hook(section: dict) -> Hook:
+    """旧的子进程模式：脚本 + 外部仓库。"""
     timeout_s = float(section.get("timeout_s") or 240.0)
 
     def hook(emit: Emit) -> dict:
@@ -194,6 +291,8 @@ def build_hooks(*, fake: bool = False, dry_run: bool = False,
         return None, None
     activation = lifecycle.get("activation")
     erase = lifecycle.get("erase")
-    pre = _activation_hook(activation) if isinstance(activation, dict) else None
-    post = _erase_hook(erase) if isinstance(erase, dict) else None
+    pre = (_activation_hook(activation, data)
+           if isinstance(activation, dict) else None)
+    post = (_erase_hook(erase, data)
+            if isinstance(erase, dict) else None)
     return pre, post
