@@ -436,3 +436,64 @@ def test_maintenance_buttons_gray_out_in_fake_mode(qt_app):
     assert window.btn_start.isEnabled()
     assert window.btn_refresh.isEnabled()
     window.deleteLater()
+
+
+def test_zero_g_toggle_and_gating(qt_app, tmp_path, monkeypatch):
+    """手工零重力按钮：进入/退出切换，活动期间其它动作置灰。"""
+    import nexform_bench.app.main_window as mw
+
+    cfg = load_config()
+    cfg.items_allow = []
+    cfg.write_root = tmp_path
+    window = MainWindow(cfg, _session(), None)
+    window.ask_start_confirmation = False
+
+    calls = {}
+
+    class _Sig:
+        def connect(self, *_args):
+            pass
+
+    class StubWorker:
+        def __init__(self, parent=None):
+            self.sig_started = _Sig()
+            self.sig_stopped = _Sig()
+            self.sig_failed = _Sig()
+            self.finished = _Sig()
+
+        def start(self):
+            calls["start"] = True
+
+        def request_stop(self):
+            calls["stop"] = True
+
+        def isRunning(self):
+            return False
+
+        def deleteLater(self):
+            pass
+
+    monkeypatch.setattr(mw, "ZeroGWorker", StubWorker)
+
+    assert window.btn_zero_g.text() == "进入零重力"
+    assert window.btn_zero_g.isEnabled()
+
+    window._on_zero_g_toggle()
+    assert calls.get("start") is True
+    assert window._zero_g_running is True
+    assert window.btn_start.isEnabled() is False
+
+    window._on_zero_g_started("/dev/fake")
+    assert window._zero_g_active is True
+    assert window.btn_zero_g.text() == "退出零重力"
+    assert window.btn_zero_g.isEnabled() is True
+
+    window._on_zero_g_toggle()
+    assert calls.get("stop") is True
+    assert window._zero_g_stopping is True
+    assert window.btn_zero_g.isEnabled() is False
+
+    window._on_zero_g_stopped("退出")
+    assert window._zero_g_running is False
+    assert window.btn_zero_g.text() == "进入零重力"
+    assert window.btn_zero_g.isEnabled() is True

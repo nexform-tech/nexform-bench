@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import fnmatch
 import os
+import threading
 import time
 from datetime import datetime
 from html import escape
@@ -175,6 +176,103 @@ class LifecycleWorker(QThread):
                 self.which, False, f"{exc.__class__.__name__}: {exc}")
 
 
+def _zero_g_sdk():
+    """GUI 进程里拿 `litearm` + 本次硬件配置（端口/安装方向）。"""
+    from ..activation import _import_litearm
+    from ..lifecycle import load_config
+
+    cfg = load_config() or {}
+    sdk_paths = [str(value) for value in (cfg.get("sdk_paths") or [])
+                 if str(value).strip()]
+    return _import_litearm(sdk_paths), cfg
+
+
+class ZeroGWorker(QThread):
+    """手工零重力：连接 → 校验安装方向 → 必要时使能 → 进零重力并保活。
+
+    只在线程里读写串口；退出时 `zero_g_stop` 后**不失能**（保持持位），
+    急停走 SDK 的 `emergency_stop()`（它刻意绕过零重力守卫）。
+    """
+
+    sig_started = pyqtSignal(str)
+    sig_stopped = pyqtSignal(str)
+    sig_failed = pyqtSignal(str)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._stop = threading.Event()
+        self._estop = threading.Event()
+
+    def request_stop(self) -> None:
+        self._stop.set()
+
+    def estop(self) -> None:
+        self._estop.set()
+        self._stop.set()
+
+    def run(self) -> None:
+        reason = "退出"
+        arm = None
+        try:
+            litearm, cfg = _zero_g_sdk()
+            arm_cfg = cfg.get("arm") if isinstance(cfg.get("arm"), dict) else {}
+            configured = str(arm_cfg.get("port") or "").strip()
+            port = (configured if configured and Path(configured).exists()
+                    else (litearm.find_cdc_port() or ""))
+            if not port:
+                raise RuntimeError(
+                    "未找到 STM32 CDC（1d50:606f）；检查 USB 线/供电，"
+                    "或在 config/hardware.yaml 的 arm.port 指定")
+
+            arm = litearm.Arm(port=port).connect()
+
+            raw = arm_cfg.get("gravity")
+            if raw:
+                try:
+                    want = [float(v) for v in raw]
+                except (TypeError, ValueError):
+                    raise RuntimeError(f"config arm.gravity 不是数值列表：{raw!r}")
+                if len(want) == 3:
+                    have = [float(arm.get_ff_scalar(6, k).value) for k in range(3)]
+                    tol = float(arm_cfg.get("gravity_tol") or 0.5)
+                    diff = max(abs(a - b) for a, b in zip(have, want))
+                    if diff > tol:
+                        raise RuntimeError(
+                            "固件重力向量与配置安装方向不符"
+                            f"（最大偏差 {diff:.2f} m/s² > {tol:g}）：零重力会朝"
+                            "错误方向补偿，已拒绝。请先改正安装方向。")
+
+            state = arm.get_state(refresh=True, timeout=1.0).value
+            if not getattr(state, "enabled", False):
+                arm.enable()
+                deadline = time.monotonic() + 3.0
+                while time.monotonic() < deadline:
+                    state = arm.get_state(refresh=True, timeout=1.0).value
+                    if getattr(state, "enabled", False):
+                        break
+                    time.sleep(0.05)
+                else:
+                    raise RuntimeError("使能未生效（未激活/故障/急停锁存？）")
+
+            with arm.zero_g():
+                self.sig_started.emit(port)
+                while not self._stop.wait(0.05):
+                    pass
+                if self._estop.is_set():
+                    arm.emergency_stop()
+                    reason = "急停"
+        except Exception as exc:                 # noqa: BLE001
+            self.sig_failed.emit(f"{exc.__class__.__name__}: {exc}")
+            return
+        finally:
+            if arm is not None:
+                try:
+                    arm.close()
+                except Exception:                # noqa: BLE001
+                    pass
+        self.sig_stopped.emit(reason)
+
+
 class SerialLineEdit(QLineEdit):
     """机械臂编号输入框：获得焦点即全选，扫码时直接覆盖旧值。"""
 
@@ -220,6 +318,10 @@ class MainWindow(QMainWindow):
         self._snapshot_worker = None
         self._lifecycle_worker = None
         self._lifecycle_running = False
+        self._zero_g_worker = None
+        self._zero_g_active = False
+        self._zero_g_running = False
+        self._zero_g_stopping = False
         self._fault_axes: tuple = ()
         self._fault_notified = False
         #: 开始测试前统一确认一次环境（测试/自动化可置 False）。
@@ -346,6 +448,13 @@ class MainWindow(QMainWindow):
         self.btn_stop = QPushButton("停止")
         self.btn_stop.clicked.connect(self._on_stop)
         tools.addWidget(self.btn_stop)
+        tools.addSpacing(8)
+        self.btn_zero_g = QPushButton("进入零重力")
+        self.btn_zero_g.setToolTip(
+            "手工进入零重力拖动模式（保持使能、重力补偿）。进入后机械臂会变轻，"
+            "请先托稳末端；再点一次退出，退出后保持当前位置。")
+        self.btn_zero_g.clicked.connect(self._on_zero_g_toggle)
+        tools.addWidget(self.btn_zero_g)
         tools.addStretch(1)
         self.btn_script = QPushButton("打开脚本")
         self.btn_script.clicked.connect(self._open_selected_script)
@@ -1077,7 +1186,7 @@ class MainWindow(QMainWindow):
 
     def _on_start(self) -> None:
         if (self._busy or self._maintenance_running or self._closing
-                or self._starting):
+                or self._starting or self._zero_g_running):
             return
         # 先置灰再弹确认：确认框打开期间按钮也不可再点。
         self._starting = True
@@ -1237,7 +1346,86 @@ class MainWindow(QMainWindow):
         self._append_log("warn", "框架", "已请求停止，等待测试项放手…")
         self.run_client.stop()
 
+    # ── 手工零重力 ──────────────────────────────────────────────────────────
+    def _on_zero_g_toggle(self) -> None:
+        if self._zero_g_running:
+            self._request_zero_g_stop()
+            return
+        if (self._busy or self._maintenance_running or self._lifecycle_running
+                or self._closing or self._starting
+                or bool(getattr(self.cfg, "fake", False))):
+            return
+        if (self._zero_g_worker is not None
+                and self._zero_g_worker.isRunning()):
+            return
+        if self.ask_start_confirmation:
+            answer = QMessageBox.question(
+                self, "进入零重力",
+                "进入零重力后机械臂会变轻、可由人手拖动。\n"
+                "请先托稳末端，并确认活动范围内无人、无障碍。\n\n是否进入？",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+            if answer != QMessageBox.Yes:
+                return
+        self._zero_g_running = True
+        self._zero_g_stopping = False
+        self._apply_button_state()
+        self._append_log("info", "零重力", "正在连接机械臂并进入零重力…")
+        worker = ZeroGWorker(self)
+        worker.sig_started.connect(self._on_zero_g_started)
+        worker.sig_stopped.connect(self._on_zero_g_stopped)
+        worker.sig_failed.connect(self._on_zero_g_failed)
+        worker.finished.connect(self._on_zero_g_finished)
+        worker.finished.connect(worker.deleteLater)
+        self._zero_g_worker = worker
+        worker.start()
+
+    def _request_zero_g_stop(self) -> None:
+        worker = self._zero_g_worker
+        if worker is None:
+            return
+        self._zero_g_stopping = True
+        self.btn_zero_g.setEnabled(False)
+        self._append_log("info", "零重力", "正在退出零重力…")
+        worker.request_stop()
+
+    def _on_zero_g_started(self, port: str) -> None:
+        self._zero_g_active = True
+        self._zero_g_running = True
+        self._zero_g_stopping = False
+        self.btn_zero_g.setText("退出零重力")
+        self.btn_zero_g.setStyleSheet(
+            "background:#a15c00;color:white;font-weight:bold;")
+        self._append_log("ok", "零重力",
+                         f"已进入零重力（{port}），可拖动末端")
+        self._apply_button_state()
+
+    def _on_zero_g_stopped(self, reason: str) -> None:
+        self._zero_g_active = False
+        self._zero_g_running = False
+        self._zero_g_stopping = False
+        self.btn_zero_g.setText("进入零重力")
+        self.btn_zero_g.setStyleSheet("")
+        self._append_log("info", "零重力",
+                         f"已退出零重力（{reason}），机械臂保持当前位置")
+        self._apply_button_state()
+
+    def _on_zero_g_failed(self, text: str) -> None:
+        self._zero_g_active = False
+        self._zero_g_running = False
+        self._zero_g_stopping = False
+        self.btn_zero_g.setText("进入零重力")
+        self.btn_zero_g.setStyleSheet("")
+        self._append_log("error", "零重力", str(text))
+        self._apply_button_state()
+
+    def _on_zero_g_finished(self) -> None:
+        self._zero_g_worker = None
+
     def _on_estop(self) -> None:
+        if self._zero_g_running and self._zero_g_worker is not None:
+            self._append_log("error", "零重力", "急停：已发送 emergency_stop")
+            self._zero_g_worker.estop()
+            return
         if self.run_client is not None and self.run_client.running():
             self._append_log("error", "框架", "已发送急停")
             self.run_client.estop()
@@ -1256,7 +1444,8 @@ class MainWindow(QMainWindow):
         """
         ui_idle = (not self._busy and not self._maintenance_running
                    and not self._lifecycle_running
-                   and not self._closing and not self._starting)
+                   and not self._closing and not self._starting
+                   and not self._zero_g_running)
         hw_idle = ui_idle and not bool(getattr(self.cfg, "fake", False))
         for widget in (self.btn_start, self.btn_refresh, self.btn_all,
                        self.btn_none, self.btn_up, self.btn_down,
@@ -1272,6 +1461,9 @@ class MainWindow(QMainWindow):
         for widget in (self.btn_clear_faults, self.btn_reset_faults,
                        self.btn_activate, self.btn_erase):
             widget.setEnabled(hw_idle)
+        # 零重力是长驻会话：活动期间只保留「退出」入口（急停不受此门控）。
+        self.btn_zero_g.setEnabled(
+            hw_idle or (self._zero_g_running and not self._zero_g_stopping))
         self.fault_page.set_controls(can_maintain=hw_idle,
                                      can_snapshot=hw_idle)
         self.btn_stop.setEnabled(self._busy)
@@ -1294,7 +1486,8 @@ class MainWindow(QMainWindow):
     # ── 维护动作：清除错误 / 复位 ───────────────────────────────────────────
     def _on_maintenance(self, action: str) -> None:
         if not (not self._busy and not self._maintenance_running
-                and not self._closing and not bool(getattr(self.cfg, "fake", False))):
+                and not self._closing and not self._zero_g_running
+                and not bool(getattr(self.cfg, "fake", False))):
             return
         self._maintenance_running = True
         self._apply_button_state()
@@ -1316,7 +1509,7 @@ class MainWindow(QMainWindow):
     # ── 手动激活 / 擦除 ─────────────────────────────────────────────────────
     def _on_lifecycle(self, which: str) -> None:
         if (self._busy or self._maintenance_running or self._lifecycle_running
-                or self._closing or self._starting
+                or self._closing or self._starting or self._zero_g_running
                 or bool(getattr(self.cfg, "fake", False))):
             return
         from ..lifecycle import build_hooks
@@ -1372,7 +1565,7 @@ class MainWindow(QMainWindow):
     def _on_snapshot(self) -> None:
         """空闲时只读状态：连一次 STM32，读状态，断开。"""
         if not (not self._busy and not self._maintenance_running
-                and not self._closing
+                and not self._closing and not self._zero_g_running
                 and not bool(getattr(self.cfg, "fake", False))):
             return
         self._maintenance_running = True
@@ -1677,6 +1870,18 @@ class MainWindow(QMainWindow):
 
     # ── 关闭 ────────────────────────────────────────────────────────────────
     def closeEvent(self, event) -> None:
+        if self._zero_g_worker is not None:
+            # 零重力是长驻会话：先停保活/退出零重力，再关窗口。
+            self._zero_g_worker.request_stop()
+            if not self._zero_g_worker.wait(5000):
+                QMessageBox.warning(
+                    self, "零重力未退出",
+                    "零重力模式尚未退出，请稍后再关闭窗口。")
+                event.ignore()
+                return
+            self._zero_g_worker = None
+            self._zero_g_running = False
+            self._zero_g_active = False
         if self._lifecycle_running:
             QMessageBox.warning(
                 self, "操作进行中",
