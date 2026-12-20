@@ -398,6 +398,12 @@ class Arm:
         return Msg((self._q[0] * 100.0, self._q[1] * 100.0,
                     self._q[2] * 100.0, 0.0, 0.0, 0.0))
 
+    def ik(self, pose, q_seed=None, timeout=3.0):
+        """假 IK：直接返回种子（预接近点与目标同一构型，够跑通流程）。"""
+        if q_seed is None:
+            return [0.0] * 7
+        return [float(v) for v in q_seed]
+
     def license(self, timeout=1.0):
         return LicenseInfo()
 

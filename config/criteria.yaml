@@ -16,6 +16,8 @@
 #   rounds: 5                # movej_sync 往返轮数
 #   hold_s: 10.0             # 每轮到点后停稳多久再测（界面「停稳」也可改）
 #   max_range_mm: 0.5        # N 轮 TCP 最大散布上限（mm）
+#   approach_back_mm: 20.0   # 预接近点沿接近方向后退距离（mm）
+#   approach_axis: []        # 显式接近方向（基坐标系，指向目标）；空 = 从拖动轨迹推断
 ##
 # 轨迹类项的 speed 默认跟随界面「轨迹回放速度」（arm.trajectory_speed）；
 # 这里写显式值可覆盖界面。无论来源，运行时都会按固件逐关节 vel_max 封顶
