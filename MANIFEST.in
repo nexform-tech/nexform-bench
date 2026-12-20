@@ -6,7 +6,7 @@ recursive-include config *.yaml *.example
 recursive-include items *.py *.txt *.yaml
 include items/arm/10_identify
 recursive-include tools *.py *.md
-recursive-include assets *.csv *.xml *.json
+recursive-include assets *.csv *.xml *.json *.stl *.STL
 recursive-include docs *.md
 recursive-include server *.json
 recursive-include sdk *

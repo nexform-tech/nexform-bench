@@ -139,8 +139,9 @@ class ItemContext:
         return bool(self.ask(question, default=default, timeout_s=timeout_s))
 
     def choose(self, question: str, choices: Sequence[str],
-               default: Optional[str] = None) -> str:
-        return str(self.ask(question, choices=choices, default=default))
+               default: Optional[str] = None, **extra: Any) -> str:
+        return str(self.ask(question, choices=choices, default=default,
+                            **extra))
 
     def verdict(self, question: str = "本项是否通过？") -> str:
         return self.choose(question, ["通过", "不通过"], default="通过")

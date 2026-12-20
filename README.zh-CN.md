@@ -15,7 +15,7 @@ NexForm Bench 是 NexForm 产品体系的出厂测试台。操作员登录后勾
 - **执行框架**：每次运行一个独立子进程；单项异常只标失败并继续，超时/停止/急停中止整轮并触发安全回调。
 - **日志**：按 `日期 / 运行 id` 归档，含 `run.json`、`events.jsonl`、`console.log`、`items/NN_<测试项>.log`。
 - **故障监控**：压力测试运行中由测试项一侧采样机械臂状态，底部「故障」页实时显示哪根轴、原因与处置；故障出现时自动翻页，运行结束后保留最后一次快照。
-- **带 IMU 的方向检查**：`arm.direction` 保留编码器判据，并可接维特 WT9011DCL 末端 IMU 验证真实旋转轴；内置一套安装标定，换夹具后可重新标定。
+- **方向检查（人工确认）**：`arm.direction` 逐关节推一步（默认 20°，速度跟随界面「运动速度」/ `arm.speed`），方向检查期间弹出一个常驻窗口，实时显示按实测关节角渲染的 URDF 模型位姿；停稳后启用判定按钮（方向正确 / 装反 / 重新检测该关节 / 中止检测）；编码器仍检查「几乎没动」与串扰。不再使用 DXL360S 蓝牙水平仪或末端 IMU。
 - **动力学辨识**：`arm.identify` 调用外部 `10_identify`（路径在 `config/hardware.yaml` 的 `identify.tool`），在零重力项之前跑 96 参数辨识；结果存本次运行目录的 `identify/`，写回固件 RAM，再用 `save_params()`（0x25）固化到 Flash；`identify/SN_*.yaml` 还会作为**独立上传记录**（`schema=nexform.bench.identify.v1`，原始载荷为 YAML 的 gzip）入队；辨识参数同时作为 `identify_params` 事件写入 `events.jsonl`，随运行日志一起上传。
 - **运行前后置（激活 / 擦除授权）**：每次真实运行在第一个测试项之前**进程内**激活板子（读 `0x2F` → 领凭据 → `0x3F` 写入 → 回读），在所有测试项之后（**停止/急停也执行**）调用 `erase_license.py`（`0x15` 进 DFU → 擦 sector 6 → reset → 重连回读 `state == 0`）。两个钩子都在进程内执行，不再依赖外部产线上位机仓库：在 `config/hardware.yaml` 的 `lifecycle` 段配置即可；云端凭据来自 `config/production.yaml`（把 `production.yaml.example` 复制后填写联系人；独立二进制放到可执行文件旁），离线则用 `license_file`。DFU 擦除使用随包的 pyusb + libusb；Linux 下需要一次性的 `0483:df11` udev 规则（报错信息会打印可直接执行的命令）。`--fake` / `--dry-run` 不执行。擦除前会失能，臂可能下垂。界面顶栏另有「激活」「擦除」两个手动按钮（非 fake、空闲时可用）。
 - **末端质量/质心配置**：`config/hardware.yaml` 的 `end_effector.mass_kg` / `com_m` 在每次机械臂会话连接后写入固件（`0x28` item 4/5）；`mass_kg` 为空 = 不写，保持固件现值。
@@ -136,7 +136,7 @@ logs/
 ## 已知缺口
 
 - **真机验证（2026-11-30）**：整臂 7 项已在真机（`Litearm1.12.3-7J`）通过。
-- **IMU**：IMU 方向检查只做了离线/假 SDK 验证，尚未上真机。
+- **方向检查（人工确认）**：已在假 SDK 下跑通；人工弹窗流程尚未上真机验证。
 - **独立二进制**：CI 里已构建并自检（`--check`、冻结 listing/child），但尚未接真机跑过。
 - **判据标定**：`arm.repeat` 的 `max_range_mm` 沿用原产线 0.5 mm，须在真机标定。
 - **重复定位**：零重力拖到目标点 + `movej_sync` 往返已在假 SDK 下跑通，
