@@ -18,7 +18,9 @@ import os
 import sys
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_dynamic_libs, collect_submodules
+from PyInstaller.utils.hooks import (
+    collect_all, collect_dynamic_libs, collect_submodules,
+)
 
 ROOT = Path(SPECPATH).resolve().parent  # 仓库根（spec 在 packaging/）
 SRC = ROOT / "src"
@@ -107,6 +109,24 @@ try:
     binaries += collect_dynamic_libs("libusb_package")
 except Exception:                                # noqa: BLE001 —— 没装就用系统 libusb
     pass
+
+# 方向检查弹窗的 URDF 模型图：mujoco 在测试项里延迟 import（不在静态分析
+# 图里），必须显式收集；glfw 是它的离屏渲染（MUJOCO_GL=glfw）后端。
+for _pkg in ("mujoco", "glfw"):
+    try:
+        _d, _b, _h = collect_all(_pkg)
+    except Exception:                            # noqa: BLE001 —— 没装就降级纯文字
+        continue
+    datas += _d
+    binaries += _b
+    hiddenimports += _h
+# mujoco.rendering 没有 __init__.py（namespace 包），collect_submodules 会漏。
+hiddenimports += [
+    "mujoco.rendering.classic.renderer",
+    "mujoco.rendering.classic.gl_context",
+    "mujoco.glfw",
+    "glfw",
+]
 
 a = Analysis(
     [str(ROOT / "packaging" / "launcher.py")],
