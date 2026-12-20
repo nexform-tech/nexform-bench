@@ -14,6 +14,8 @@ dependencies = [
   # 擦除授权扇区：DFU 走 pyusb，libusb-package 自带 libusb，避免依赖目标机。
   "pyusb>=1.2",
   "libusb-package>=1.0.26",
+  # 方向检查弹窗里的 URDF 模型图（离屏渲染，失败时降级为纯文字弹窗）。
+  "mujoco>=3.0",
 ]
 
 [project.optional-dependencies]
@@ -22,8 +24,6 @@ test = [
   "ruff>=0.6",
   "numpy>=1.23",
 ]
-# 方向检查的末端 IMU（维特 WT9011DCL）需要 numpy。
-imu = ["numpy>=1.23"]
 
 [project.scripts]
 nexform-bench = "nexform_bench.entry:main"

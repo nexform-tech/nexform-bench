@@ -8,8 +8,9 @@
 #   min_dq_at_stop: 0.03
 ##
 # arm.direction:
-#   imu_calibrate: true      # 只跑一次安装标定
-#   human_verdict: true      # 每轴再让操作员确认
+#   step_deg: 20.0           # 单步幅度（度）
+#   speed: 0.0               # 0 = 跟随界面「运动速度」(arm.speed)
+#   crosstalk_tol_deg: 2.0   # 非目标关节位移容差（度）
 ##
 # arm.repeat:
 #   rounds: 5                # movej_sync 往返轮数

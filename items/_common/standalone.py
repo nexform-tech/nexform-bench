@@ -117,7 +117,7 @@ class _Executor:
 
     def ask(self, spec, question, *, choices=(), default=None,
             timeout_s: float = 0.0, kind: str = "", minimum=None,
-            maximum=None, decimals=None):
+            maximum=None, decimals=None, **_extra):
         kind = str(kind or ("choice" if choices else "confirm"))
         if self.yes:
             value = (choices[0] if choices else

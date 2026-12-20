@@ -15,12 +15,15 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 from PyQt5.QtCore import QThread, Qt, QUrl, pyqtSignal
-from PyQt5.QtGui import QColor, QDesktopServices, QKeySequence, QTextCursor
+from PyQt5.QtGui import (
+    QColor, QDesktopServices, QKeySequence, QPixmap, QTextCursor,
+)
 from PyQt5.QtWidgets import (
-    QAbstractItemView, QApplication, QCheckBox, QComboBox, QDoubleSpinBox,
-    QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QMainWindow,
-    QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QShortcut,
-    QSplitter, QTabWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QAbstractItemView, QApplication, QCheckBox, QComboBox, QDialog,
+    QDoubleSpinBox, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit,
+    QMainWindow, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton,
+    QShortcut, QSplitter, QTabWidget, QTableWidget, QTableWidgetItem,
+    QVBoxLayout, QWidget,
 )
 
 from ..ledger import store
@@ -29,6 +32,7 @@ from ..maintenance import ACTIONS, read_snapshot, run_action
 from ..server.payloads import build_metadata, enqueue_identify_files
 from . import bluetooth_status as bt
 from .fault_page import FaultPage
+from .model_window import DirectionDialog
 from .run_client import RunClient, list_items
 from .run_settings import (
     DEFAULT_DXL_BLUETOOTH, HOLD_DEFAULT, HOLD_MAX, HOLD_MIN,
@@ -298,6 +302,8 @@ class MainWindow(QMainWindow):
         self.status: Dict[str, tuple] = {}
         self._rendering = False
         self._busy = False
+        self._model_window: Optional[DirectionDialog] = None
+        self._model_item = ""
 
         self.run_client: Optional[RunClient] = None
         self.run_id = ""
@@ -1611,9 +1617,13 @@ class MainWindow(QMainWindow):
                                  f"{text}（{float(event.get('frac') or 0) * 100:.0f}%）")
         elif kind == "arm_state":
             self._handle_arm_state(event)
+        elif kind == "direction_model":
+            self._handle_direction_model(event)
         elif kind == "ask":
             self._handle_ask(event)
         elif kind == "item_end":
+            if self._model_window is not None and item_id == self._model_item:
+                self._close_model_window()
             status = str(event.get("status") or "fail")
             detail = str(event.get("detail") or "")
             self._set_status(item_id, status, detail)
@@ -1634,6 +1644,7 @@ class MainWindow(QMainWindow):
         elif kind == "run_post_end":
             self._lifecycle_end(LIFECYCLE_ERASE, event)
         elif kind == "run_end":
+            self._close_model_window()
             self._run_end_seen = True
             self.outcome = dict(event)
             self._apply_lifecycle_status(self.outcome)
@@ -1704,12 +1715,63 @@ class MainWindow(QMainWindow):
             self._fault_notified = False
             self._set_fault_tab_text("故障")
 
+    def _handle_direction_model(self, event: dict) -> None:
+        """方向检查的单弹窗：实时刷新模型位姿，停稳后由 ask 启用判定按钮。"""
+        action = str(event.get("action") or "update")
+        if action == "close":
+            self._close_model_window()
+            return
+        path = str(event.get("image") or "")
+        text = str(event.get("text") or "")
+        if not path:
+            return
+        if self._model_window is None:
+            self._model_window = DirectionDialog(
+                self, on_answer=self._send_ask_answer)
+            self._model_item = str(event.get("item") or "")
+        if event.get("choices"):
+            self._model_window.set_choices(
+                [str(x) for x in event.get("choices") or []],
+                event.get("default"))
+        self._model_window.update_pose(path, text)
+        self._model_window.show()
+        self._model_window.raise_()
+
+    def _send_ask_answer(self, ask_id: str, value) -> None:
+        if self.run_client is not None:
+            self.run_client.send({"t": "answer", "ask_id": ask_id,
+                                  "value": value})
+
+    def _close_model_window(self) -> None:
+        if self._model_window is not None:
+            self._model_window.close()
+            self._model_window.deleteLater()
+            self._model_window = None
+        self._model_item = ""
+
     def _handle_ask(self, event: dict) -> None:
         question = str(event.get("question") or "请确认")
         choices = [str(x) for x in (event.get("choices") or [])]
         default = event.get("default")
         ask_id = str(event.get("ask_id") or "")
         item_id = str(event.get("item") or "")
+        image = str(event.get("image") or "")
+        if (image and self._model_window is not None
+                and item_id == self._model_item
+                and str(event.get("kind") or "") != "number"):
+            # 方向检查：复用同一个弹窗，启用判定按钮（不另开确认框）
+            self._model_window.present_ask(
+                ask_id, question, choices, default)
+            self._model_window.show()
+            self._model_window.raise_()
+            return
+        if image and str(event.get("kind") or "") != "number":
+            value = self._ask_with_image(
+                item_id, question, choices, default, image)
+            if self.run_client is not None:
+                self.run_client.send({"t": "answer", "ask_id": ask_id,
+                                      "value": value})
+            return
         if str(event.get("kind") or "") == "number":
             value, ok = QInputDialog.getDouble(
                 self, f"{item_id}｜数值输入", question,
@@ -1748,6 +1810,59 @@ class MainWindow(QMainWindow):
                 break
         if self.run_client is not None:
             self.run_client.send({"t": "answer", "ask_id": ask_id, "value": value})
+
+    def _ask_with_image(self, item_id: str, question: str, choices: List[str],
+                        default, image_path: str):
+        """带图片（URDF 模型图）的人工确认框。关闭窗口返回默认选项。"""
+        dlg = QDialog(self)
+        dlg.setWindowTitle(f"{item_id}｜人工确认")
+        dlg.setMinimumWidth(580)
+        lay = QVBoxLayout(dlg)
+        text = QLabel(question)
+        text.setWordWrap(True)
+        lay.addWidget(text)
+        pix = QPixmap(image_path)
+        if pix.isNull():
+            hint = QLabel(f"（模型图无法加载：{image_path}）")
+            hint.setStyleSheet("color:#b26a00;")
+            lay.addWidget(hint)
+        else:
+            if pix.width() > 560 or pix.height() > 420:
+                pix = pix.scaled(560, 420, Qt.KeepAspectRatio,
+                                 Qt.SmoothTransformation)
+            img = QLabel()
+            img.setAlignment(Qt.AlignCenter)
+            img.setPixmap(pix)
+            lay.addWidget(img)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        result = {"value": default}
+
+        def pick(dialog, value):
+            result["value"] = value
+            dialog.accept()
+
+        buttons = []
+        if choices:
+            for choice in choices:
+                btn = QPushButton(choice)
+                btn.clicked.connect(
+                    lambda _checked=False, c=choice: pick(dlg, c))
+                buttons.append((btn, choice))
+        else:
+            for label, val in (("是", True), ("否", False)):
+                btn = QPushButton(label)
+                btn.clicked.connect(
+                    lambda _checked=False, v=val: pick(dlg, v))
+                buttons.append((btn, val))
+        for btn, value in buttons:
+            row.addWidget(btn)
+            if value == default:
+                btn.setDefault(True)
+                btn.setFocus()
+        lay.addLayout(row)
+        dlg.exec_()
+        return result["value"]
 
     def _on_stderr(self, text: str) -> None:
         self._console_write(text)

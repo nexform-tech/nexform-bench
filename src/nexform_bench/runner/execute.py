@@ -135,7 +135,8 @@ class Executor:
             default: Any = None, timeout_s: float = 0.0,
             kind: str = "", minimum: Optional[float] = None,
             maximum: Optional[float] = None,
-            decimals: Optional[int] = None) -> Any:
+            decimals: Optional[int] = None,
+            image: Optional[str] = None) -> Any:
         if self.aborted:
             raise ItemAborted(self._abort_reason or "已停止")
         kind = str(kind or ("choice" if choices else "confirm"))
@@ -167,6 +168,8 @@ class Executor:
         if kind == "number":
             payload.update({"minimum": minimum, "maximum": maximum,
                             "decimals": decimals})
+        if image:
+            payload["image"] = str(image)
         self.emit(payload)
         waited = event.wait(timeout_s if timeout_s > 0 else None)
         with self._lock:

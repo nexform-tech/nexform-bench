@@ -1,0 +1,112 @@
+<!-- litearm.urdf → 自动生成，请勿手改；改动请改 tools/urdf_to_mjcf.py。
+
+     由 `tools/urdf_to_mjcf.py` 从真实 URDF（/home/qaz/下载/litearm URDF/urdf/litearm.urdf）转换而来，
+     运动学 / 质量 / 限位**机械搬运、未做任何改动**（脚本末尾会做正运动学自检）。
+
+     相对 URDF 做了这些「渲染用」的处理 —— 关节 origin/axis/rpy、惯性参数、
+     限位都是原样搬运，没有任何改动，脚本末尾会用正运动学自检：
+       · 只取 visual 网格，不要 collision 网格（本工程只做正运动学，不碰物理）
+       · 网格减面：SolidWorks 导出的网格有 20~26 万面，超过 MuJoCo 二进制
+         STL 解码器 20 万面的硬上限，不减根本加载不了；减到 6 万面，形状
+         尺寸不变（原始网格仍在 URDF 目录里）。详见 tools/urdf_to_mjcf.py
+       · 所有 link 统一用 mat_link 灰色材质（URDF 里 ee_link 是蓝色的，
+         会和本体颜色不一致，看起来像装错了零件）
+       · 光照改成均匀柔光：环境光为主、关掉高光与投影
+       · 加了一层渐变天空盒，背景不再是纯黑
+
+     ⚠️ eulerseq 必须是**大写** "XYZ"：MuJoCo 里大写是内旋、小写是外旋，
+        而 URDF 的 rpy 是外旋 —— 只有大写 "XYZ" 与它等价（= Rz·Ry·Rx）。
+        改成小写 "xyz" 会得到 Rx·Ry·Rz，每个关节的朝向都会转错 90°。 -->
+<mujoco model="litearm">
+  <compiler angle="radian" eulerseq="XYZ" autolimits="true" />
+  <option timestep="0.002" gravity="0 0 -9.81" />
+  <default>
+    <joint limited="true" damping="0.1" armature="0.01" />
+    <geom contype="0" conaffinity="0" condim="3" solimp="0.99 0.99 0.01" solref="0.02 1" />
+    <motor ctrllimited="true" forcelimited="true" />
+  </default>
+  <asset>
+    <mesh name="base_link" file="meshes/base_link.STL" />
+    <mesh name="joint1" file="meshes/joint1.STL" />
+    <mesh name="joint2" file="meshes/joint2.STL" />
+    <mesh name="joint3" file="meshes/joint3.STL" />
+    <mesh name="joint4" file="meshes/joint4.STL" />
+    <mesh name="joint5" file="meshes/joint5.STL" />
+    <mesh name="joint6" file="meshes/joint6.STL" />
+    <mesh name="joint7" file="meshes/joint7.STL" />
+    <mesh name="ee_link" file="meshes/ee_link.STL" />
+    <texture name="sky" type="skybox" builtin="gradient" width="256" height="256"
+             rgb1="0.86 0.87 0.90" rgb2="0.42 0.45 0.50" />
+    <material name="mat_link" rgba="0.75 0.78 0.82 1" specular="0" shininess="0" />
+    <material name="mat_floor" rgba="0.66 0.67 0.69 1" specular="0" shininess="0" />
+  </asset>
+  <visual>
+    <!-- 均匀柔光：环境光为主、头灯给一点点漫反射拉出立体感，高光全关。
+         这样不会有刺眼的明暗对比，但仍能看清三维形状 —— 判断「转向是否
+         一致」靠的正是形状，所以不能压成纯剪影。 -->
+    <headlight ambient="0.55 0.55 0.58" diffuse="0.42 0.42 0.44" specular="0 0 0" />
+  </visual>
+  <worldbody>
+    <geom name="floor" type="plane" size="2 2 0.01" material="mat_floor" contype="1" conaffinity="1" />
+    <light name="light1" pos="0 0 3" directional="true"
+           diffuse="0.30 0.30 0.31" specular="0 0 0" castshadow="false" />
+    <body name="base_link">
+      <inertial pos="2.817524725e-05 -6.219804793e-07 0.03552240947" mass="0.3643807171" fullinertia="0.0002736411512 0.0002518210031 0.0003777593256 1.670987139e-08 -1.09565995e-08 -3.368631899e-09" />
+      <geom name="base_link_vis" type="mesh" mesh="base_link" material="mat_link" />
+      <body name="joint1" pos="0 0 0.06975">
+        <inertial pos="-0.0001937027944 -0.0001441147409 0.041556018" mass="0.6360611003" fullinertia="0.0005549359021 0.000356856391 0.0004094138879 -4.51487655e-08 -1.019972804e-06 -1.957673986e-06" />
+        <joint name="joint1" type="hinge" axis="0 0 1" range="-2.827 2.827" />
+        <geom name="joint1_vis" type="mesh" mesh="joint1" material="mat_link" />
+        <body name="joint2" pos="0 0 0.0635" euler="1.5708 0 -1.5708">
+          <inertial pos="0.0001095936908 0.06504062626 0.002007219769" mass="0.2962811056" fullinertia="0.0002709367171 0.000100407058 0.0002868523094 -2.303067827e-08 -2.709757008e-07 -6.699318747e-08" />
+          <joint name="joint2" type="hinge" axis="0 0 1" range="-1.745 1.745" />
+          <geom name="joint2_vis" type="mesh" mesh="joint2" material="mat_link" />
+          <body name="joint3" pos="0 0.1135 0" euler="1.5708 0 3.1416">
+            <inertial pos="0.01511631105 1.287320783e-05 0.1267790054" mass="0.3769026888" fullinertia="0.000376663294 0.0004306724656 0.0001110407477 -1.437680251e-06 -2.860884977e-05 -1.300404122e-06" />
+            <joint name="joint3" type="hinge" axis="0 0 1" range="-2.827 2.827" />
+            <geom name="joint3_vis" type="mesh" mesh="joint3" material="mat_link" />
+            <body name="joint4" pos="0.038 0 0.186" euler="1.5708 0 0">
+              <inertial pos="-0.03094917782 0.04637118739 0.00157814188" mass="0.2853358179" fullinertia="0.000163897556 0.0001356116872 0.0002259750397 5.046866601e-05 5.378565572e-07 -4.947938673e-07" />
+              <joint name="joint4" type="hinge" axis="0 0 1" range="-3.089 0.035" />
+              <geom name="joint4_vis" type="mesh" mesh="joint4" material="mat_link" />
+              <body name="joint5" pos="-0.038 0.08545 0" euler="1.5708 0 3.1416">
+                <inertial pos="-1.767027947e-05 0.0004265100051 0.09510983501" mass="0.3526545582" fullinertia="0.0001739298609 0.0002030955366 7.255905139e-05 -3.223100633e-08 5.614196659e-08 3.311132629e-07" />
+                <joint name="joint5" type="hinge" axis="0 0 1" range="-2.827 2.827" />
+                <geom name="joint5_vis" type="mesh" mesh="joint5" material="mat_link" />
+                <body name="joint6" pos="0 0 0.13705" euler="1.5708 0 0">
+                  <inertial pos="-0.0002025186872 0.0525238728 0.001783881229" mass="0.2987598458" fullinertia="0.0003275552223 0.0001732865772 0.0003137834468 -1.397105891e-05 1.175412964e-06 1.331811431e-05" />
+                  <joint name="joint6" type="hinge" axis="0 0 -1" range="-1.571 1.571" />
+                  <geom name="joint6_vis" type="mesh" mesh="joint6" material="mat_link" />
+                  <body name="joint7" pos="0 0.074 0" euler="1.5708 0 1.5708">
+                    <inertial pos="0.01345049797 -9.071497152e-05 0.001994192371" mass="0.1523151573" fullinertia="4.490525237e-05 4.436949143e-05 6.773481151e-05 7.06299437e-08 2.886946763e-07 -3.122580406e-07" />
+                    <joint name="joint7" type="hinge" axis="0 0 1" range="-1.571 1.571" />
+                    <geom name="joint7_vis" type="mesh" mesh="joint7" material="mat_link" />
+                    <body name="ee_link" pos="0.05375 0 0" euler="0 1.5708 0">
+                      <inertial pos="2.702612556e-09 -4.632789285e-10 -0.003503450687" mass="0.02841573476" fullinertia="6.679669835e-06 6.679669823e-06 1.291031384e-05 1.674743766e-13 2.7197137e-13 -3.386913e-13" />
+                      <geom name="ee_link_vis" type="mesh" mesh="ee_link" material="mat_link" />
+                      <site name="tcp" type="sphere" size="0.008" pos="0 0 0" rgba="1 0 0 1" />
+                    </body>
+                  </body>
+                </body>
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+  <actuator>
+    <!-- 本工程只做正运动学，执行器用不到；保留是为了让模型在别的场合
+         （比如 litearm-mujoco）也能直接加载。 -->
+    <motor name="motor1" joint="joint1" gear="1" ctrlrange="-200 200" forcerange="-200 200" />
+    <motor name="motor2" joint="joint2" gear="1" ctrlrange="-200 200" forcerange="-200 200" />
+    <motor name="motor3" joint="joint3" gear="1" ctrlrange="-200 200" forcerange="-200 200" />
+    <motor name="motor4" joint="joint4" gear="1" ctrlrange="-200 200" forcerange="-200 200" />
+    <motor name="motor5" joint="joint5" gear="1" ctrlrange="-200 200" forcerange="-200 200" />
+    <motor name="motor6" joint="joint6" gear="1" ctrlrange="-200 200" forcerange="-200 200" />
+    <motor name="motor7" joint="joint7" gear="1" ctrlrange="-200 200" forcerange="-200 200" />
+  </actuator>
+  <keyframe>
+    <key name="home" qpos="0 0 0 0 0 0 0" />
+  </keyframe>
+</mujoco>
